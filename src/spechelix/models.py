@@ -15,6 +15,9 @@ from .specs import CanonicalSpec, DeltaSpec, Requirement
 TRACKS: tuple[str, ...] = ("light", "standard", "deep")
 REVIEW_MODES: tuple[str, ...] = ("independent", "adversarial")
 VERDICTS: tuple[str, ...] = ("pass", "changes-requested")
+GATES_SCHEMA_VERSION = 2
+RESULT_SCHEMA_VERSION = 1
+REPORT_FORMATS: tuple[str, ...] = ("junit-xml", "spechelix-json")
 MAX_ACTIVE_TASKS = 500
 MAX_GATES = 100
 DEFAULT_TIMEOUT_SECONDS = 300
@@ -87,6 +90,8 @@ class Gate:
     acceptance: tuple[str, ...]
     description: str = ""
     timeout: int = DEFAULT_TIMEOUT_SECONDS
+    report_format: str = "spechelix-json"
+    report_path: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -95,6 +100,7 @@ class Gate:
             "acceptance": list(self.acceptance),
             "description": self.description,
             "timeout": self.timeout,
+            "report": {"format": self.report_format, "path": self.report_path},
         }
 
 

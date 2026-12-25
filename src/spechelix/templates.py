@@ -97,7 +97,7 @@ def tasks(title: str) -> str:
 
 
 def gates_json() -> str:
-    return json.dumps({"schema_version": 1, "gates": []}, ensure_ascii=False, indent=2) + "\n"
+    return json.dumps({"schema_version": 2, "gates": []}, ensure_ascii=False, indent=2) + "\n"
 
 
 def config(project: str, default_track: str, adapters: list[str], created_at: str) -> dict[str, object]:

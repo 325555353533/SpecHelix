@@ -25,6 +25,7 @@ from .models import (
     ReviewStatus,
 )
 from .policy import SECTION_TITLES, TRACK_POLICY
+from .reporting import result_is_green
 from .specs import (
     CanonicalSpec,
     DeltaSpec,
@@ -306,6 +307,19 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
                 f"Canonical baseline for '{cap}' changed since this change was created.",
                 hint=f'Review the overlap with canonical specs, then run: spechelix rebase {change_id} --reason "why it is still valid"',
             )
+        else:
+            snapshot_path = cdir / "baseline" / f"{cap}.md"
+            snapshot_sha = sha256_file(snapshot_path) if snapshot_path.is_file() else None
+            snapshot_ok = (expected is None and snapshot_sha is None) or (
+                isinstance(expected, str) and snapshot_sha == expected
+            )
+            if not snapshot_ok:
+                _add(
+                    issues,
+                    "baseline-snapshot-invalid",
+                    f"Baseline snapshot for '{cap}' is missing or does not match the accepted baseline hash.",
+                    hint=f'Restore the snapshot from version control, or refresh it explicitly with: spechelix rebase {change_id} --reason "refresh baseline snapshot"',
+                )
         if not canonical_bad:
             merged, merge_issues = merge_delta(existing, delta)
             for problem in merge_issues:
@@ -525,8 +539,13 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
             )
     reviews.sort(key=lambda item: (item.recorded_at, item.evidence_path or ""))
 
+    author_key = manifest.author.strip().casefold()
     for review in reviews:
-        if review.fresh and review.reviewer == manifest.author and review.mode in policy.review_modes:
+        if (
+            review.fresh
+            and review.reviewer.strip().casefold() == author_key
+            and review.mode in policy.review_modes
+        ):
             _add(
                 issues,
                 "self-review-not-allowed",
@@ -538,7 +557,9 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
         relevant = [
             review
             for review in reviews
-            if review.mode == mode and review.fresh and review.reviewer != manifest.author
+            if review.mode == mode
+            and review.fresh
+            and review.reviewer.strip().casefold() != author_key
         ]
         if not relevant:
             _add(
@@ -553,7 +574,7 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
             continue
         latest: dict[str, ReviewStatus] = {}
         for review in relevant:
-            latest[review.reviewer] = review
+            latest[review.reviewer.strip().casefold()] = review
         blocked_by = sorted(name for name, review in latest.items() if review.verdict == "changes-requested")
         if blocked_by:
             _add(
@@ -743,14 +764,40 @@ def _evaluate_gate_evidence(
             detail="fingerprint changed",
         )
 
+    report_meta = data.get("report")
+    if (
+        not isinstance(report_meta, dict)
+        or report_meta.get("format") != gate.report_format
+        or report_meta.get("path") != gate.report_path
+    ):
+        return invalid("missing or mismatched structured report metadata")
+    report_file = cdir / gate.report_path
+    actual_report_sha = sha256_file(report_file) if report_file.is_file() else None
+    recorded_report_sha = report_meta.get("sha256")
+    if recorded_report_sha is None:
+        if actual_report_sha is not None:
+            return invalid("structured report file exists but evidence recorded no report hash")
+    elif not isinstance(recorded_report_sha, str) or recorded_report_sha != actual_report_sha:
+        return invalid("structured report file is missing or changed after proof")
+
+    result_ok, result_error = result_is_green(data.get("result"))
+    if not result_ok and data.get("result") is None and isinstance(data.get("result_error"), str):
+        result_error = data["result_error"]
     timed_out = data.get("timed_out") is True
     fingerprint_changed = data.get("fingerprint_changed") is True
-    passed = data.get("passed") is True and exit_code == 0 and not timed_out and not fingerprint_changed
+    passed = (
+        data.get("passed") is True
+        and exit_code == 0
+        and not timed_out
+        and not fingerprint_changed
+        and result_ok
+    )
     if not passed:
         _add(
             issues,
             "gate-failed",
-            f"Gate '{gate.id}' did not pass (exit_code={exit_code}, timed_out={timed_out}, fingerprint_changed={fingerprint_changed}).",
+            f"Gate '{gate.id}' did not pass (exit_code={exit_code}, timed_out={timed_out}, "
+            f"fingerprint_changed={fingerprint_changed}, result_ok={result_ok}).",
             hint=f"Inspect the failure, fix the cause, then re-run: spechelix prove {change_id} --gate {gate.id}",
         )
         return GateStatus(
@@ -766,6 +813,8 @@ def _evaluate_gate_evidence(
                 else "workspace changed during proof"
                 if fingerprint_changed
                 else f"exit code {exit_code}"
+                if exit_code != 0
+                else (result_error or "structured result report is not green")
             ),
         )
 

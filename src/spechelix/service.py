@@ -7,13 +7,18 @@ import os
 import re
 import secrets
 import shutil
+import signal
+import socket
 import subprocess
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import SCHEMA_VERSION, __version__
+from . import LOCK_SCHEMA_VERSION, SCHEMA_VERSION, __version__
 from .artifacts import parse_gates_document, set_task_checkbox
 from .errors import ArchiveBlockedError, HelixError
 from .evaluation import evaluate_change
@@ -25,6 +30,7 @@ from .models import (
     ChangeReport,
     Gate,
 )
+from .reporting import green_result, validate_report_file
 from .specs import (
     CanonicalSpec,
     merge_delta,
@@ -38,6 +44,7 @@ from .templates import gates_json
 from .templates import proposal as proposal_template
 from .templates import tasks as tasks_template
 from .util import (
+    atomic_write_bytes,
     atomic_write_text,
     detect_author,
     read_json,
@@ -49,7 +56,7 @@ from .util import (
     validate_track,
     write_json,
 )
-from .workspace import Workspace
+from .workspace import Workspace, validate_manifest_data
 
 _SLUG_INVALID = re.compile(r"[^a-z0-9]+")
 
@@ -75,6 +82,10 @@ def _dir_hashes(directory: Path, *, exclude: set[str] | None = None) -> dict[str
 def _digest_mapping(mapping: dict[str, str]) -> str:
     canonical = json.dumps(sorted(mapping.items()), separators=(",", ":"), ensure_ascii=True)
     return sha256_text(canonical)
+
+
+def _is_sha256(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
 
 
 class SpecHelix:
@@ -110,6 +121,67 @@ class SpecHelix:
     @property
     def root(self) -> Path:
         return self.ws.root
+
+    @contextmanager
+    def _change_lock(self, change_id: str, operation: str) -> Iterator[None]:
+        """Acquire a local single-writer lock for one change.
+
+        The lock is an O_EXCL file under ``.spechelix/locks``. It prevents
+        concurrent SpecHelix operations on the same change in this checkout
+        from interleaving. It is not a cross-host or crash-proof lease; stale
+        locks are reported by doctor and must be removed explicitly.
+        """
+
+        locks_dir = self.ws.helix_dir / "locks"
+        locks_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = locks_dir / f"{change_id}.lock"
+        payload = {
+            "schema_version": LOCK_SCHEMA_VERSION,
+            "change_id": change_id,
+            "operation": operation,
+            "pid": os.getpid(),
+            "host": socket.gethostname(),
+            "acquired_at": utc_now(),
+            "nonce": secrets.token_hex(8),
+        }
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            try:
+                raw_holder = lock_path.read_text(encoding="utf-8").strip()
+                try:
+                    json.loads(raw_holder)
+                    holder = raw_holder
+                except json.JSONDecodeError:
+                    holder = f"unreadable lock metadata: {raw_holder[:200]}"
+            except OSError:
+                holder = "(lock file is unreadable)"
+            rel_lock = lock_path.relative_to(self.ws.root).as_posix()
+            raise HelixError(
+                f"Change '{change_id}' is locked by another SpecHelix operation. "
+                f"Holder: {holder}. If no operation is running (for example after a crash), "
+                f"inspect and remove the stale lock manually: {rel_lock}",
+                exit_code=2,
+            ) from None
+        except OSError as exc:
+            raise HelixError(f"Could not acquire lock for change '{change_id}': {exc}") from exc
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+        except Exception as exc:
+            lock_path.unlink(missing_ok=True)
+            raise HelixError(f"Could not write lock for change '{change_id}': {exc}") from exc
+        try:
+            yield
+        finally:
+            try:
+                raw = json.loads(lock_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and raw.get("nonce") == payload["nonce"]:
+                    lock_path.unlink(missing_ok=True)
+            except (OSError, json.JSONDecodeError):
+                pass
 
     # ------------------------------------------------------------------ changes
 
@@ -147,9 +219,15 @@ class SpecHelix:
 
         now = utc_now()
         baseline: dict[str, str | None] = {}
+        baseline_bytes: dict[str, bytes] = {}
         for cap in caps:
             path = self.ws.canonical_path(cap)
-            baseline[cap] = sha256_file(path) if path.is_file() else None
+            if path.is_file():
+                data = path.read_bytes()
+                baseline[cap] = _sha256_bytes(data)
+                baseline_bytes[cap] = data
+            else:
+                baseline[cap] = None
         manifest = ChangeManifest(
             id=change_id,
             title=clean_title,
@@ -173,6 +251,10 @@ class SpecHelix:
             atomic_write_text(temp_dir / "gates.json", gates_json())
             for cap in caps:
                 atomic_write_text(temp_dir / "specs" / cap / "spec.md", delta_template(cap))
+            for cap, data in baseline_bytes.items():
+                snapshot = temp_dir / "baseline" / f"{cap}.md"
+                snapshot.parent.mkdir(parents=True, exist_ok=True)
+                snapshot.write_bytes(data)
             if final_dir.exists():
                 raise HelixError(f"Change id '{change_id}' already exists.", exit_code=2)
             os.replace(temp_dir, final_dir)
@@ -295,14 +377,15 @@ class SpecHelix:
 
     def set_task(self, change_id: str, task_id: str, *, done: bool = True) -> ChangeReport:
         cdir = self.ws.change_dir(change_id)
-        self.ws.read_manifest(cdir)
-        tasks_path = cdir / "tasks.md"
-        if not tasks_path.is_file():
-            raise HelixError(f"tasks.md is missing in change '{change_id}'.")
-        text = tasks_path.read_text(encoding="utf-8")
-        updated = set_task_checkbox(text, task_id, done)
-        atomic_write_text(tasks_path, updated)
-        return evaluate_change(self.ws, change_id)
+        with self._change_lock(change_id, "task"):
+            self.ws.read_manifest(cdir)
+            tasks_path = cdir / "tasks.md"
+            if not tasks_path.is_file():
+                raise HelixError(f"tasks.md is missing in change '{change_id}'.")
+            text = tasks_path.read_text(encoding="utf-8")
+            updated = set_task_checkbox(text, task_id, done)
+            atomic_write_text(tasks_path, updated)
+            return evaluate_change(self.ws, change_id)
 
     # ------------------------------------------------------------------ reviews
 
@@ -318,90 +401,228 @@ class SpecHelix:
         """Record an independent review bound to the current workspace fingerprint."""
 
         cdir = self.ws.change_dir(change_id)
-        manifest = self.ws.read_manifest(cdir)
-        clean_reviewer = (reviewer or "").strip()
-        if not clean_reviewer or len(clean_reviewer) > 80 or "\n" in clean_reviewer:
-            raise HelixError("Reviewer must be a single non-empty line of at most 80 characters.")
-        if clean_reviewer.casefold() == manifest.author.strip().casefold():
-            raise HelixError(
-                "A reviewer cannot be the change author. Independent review is the whole point; ask another person or agent."
-            )
-        if mode not in REVIEW_MODES:
-            raise HelixError(f"Review mode must be one of: {', '.join(REVIEW_MODES)}.")
-        if verdict not in VERDICTS:
-            raise HelixError(f"Review verdict must be one of: {', '.join(VERDICTS)}.")
-        clean_notes = (notes or "").strip()
-        if not clean_notes:
-            raise HelixError("Review notes must be non-empty: state what was checked and any residual risk.")
-        if len(clean_notes) > 12000:
-            raise HelixError("Review notes are too long (limit 12000 characters).")
+        with self._change_lock(change_id, "review"):
+            manifest = self.ws.read_manifest(cdir)
+            clean_reviewer = (reviewer or "").strip()
+            if not clean_reviewer or len(clean_reviewer) > 80 or "\n" in clean_reviewer:
+                raise HelixError("Reviewer must be a single non-empty line of at most 80 characters.")
+            if clean_reviewer.casefold() == manifest.author.strip().casefold():
+                raise HelixError(
+                    "A reviewer cannot be the change author. Independent review is the whole point; ask another person or agent."
+                )
+            if mode not in REVIEW_MODES:
+                raise HelixError(f"Review mode must be one of: {', '.join(REVIEW_MODES)}.")
+            if verdict not in VERDICTS:
+                raise HelixError(f"Review verdict must be one of: {', '.join(VERDICTS)}.")
+            clean_notes = (notes or "").strip()
+            if not clean_notes:
+                raise HelixError("Review notes must be non-empty: state what was checked and any residual risk.")
+            if len(clean_notes) > 12000:
+                raise HelixError("Review notes are too long (limit 12000 characters).")
 
-        fp = compute_fingerprint(self.ws.root, cdir, manifest)
-        now = datetime.now(UTC)
-        recorded_at = now.isoformat(timespec="microseconds").replace("+00:00", "Z")
-        stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
-        record = {
-            "schema_version": SCHEMA_VERSION,
-            "change_id": manifest.id,
-            "reviewer": clean_reviewer,
-            "mode": mode,
-            "verdict": verdict,
-            "notes": clean_notes,
-            "recorded_at": recorded_at,
-            "fingerprint": fp.digest,
-            "git": fp.git,
-        }
-        reviews_dir = cdir / "evidence" / "reviews"
-        path = reviews_dir / f"{stamp}-{_safe_slug(clean_reviewer)}-{secrets.token_hex(2)}.json"
-        write_json(path, record)
-        return {
-            "change": manifest.id,
-            "reviewer": clean_reviewer,
-            "mode": mode,
-            "verdict": verdict,
-            "fresh": True,
-            "recorded_at": recorded_at,
-            "evidence_path": path.relative_to(self.ws.root).as_posix(),
-            "fingerprint": fp.digest,
-        }
+            fp = compute_fingerprint(self.ws.root, cdir, manifest)
+            now = datetime.now(UTC)
+            recorded_at = now.isoformat(timespec="microseconds").replace("+00:00", "Z")
+            stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
+            record = {
+                "schema_version": SCHEMA_VERSION,
+                "change_id": manifest.id,
+                "reviewer": clean_reviewer,
+                "mode": mode,
+                "verdict": verdict,
+                "notes": clean_notes,
+                "recorded_at": recorded_at,
+                "fingerprint": fp.digest,
+                "git": fp.git,
+            }
+            reviews_dir = cdir / "evidence" / "reviews"
+            path = reviews_dir / f"{stamp}-{_safe_slug(clean_reviewer)}-{secrets.token_hex(2)}.json"
+            write_json(path, record)
+            return {
+                "change": manifest.id,
+                "reviewer": clean_reviewer,
+                "mode": mode,
+                "verdict": verdict,
+                "fresh": True,
+                "recorded_at": recorded_at,
+                "evidence_path": path.relative_to(self.ws.root).as_posix(),
+                "fingerprint": fp.digest,
+            }
 
     # ------------------------------------------------------------------ rebase
 
-    def rebase(self, change_id: str, *, reason: str) -> ChangeReport:
-        """Explicitly accept the current canonical baseline after concurrent spec changes."""
+    def rebase(
+        self,
+        change_id: str,
+        *,
+        reason: str,
+        accept_overlap: list[str] | None = None,
+    ) -> ChangeReport:
+        """Accept the current canonical baseline after reviewing concurrent changes.
+
+        Requirements that this delta MODIFIES or REMOVES are compared with the
+        baseline snapshot captured at creation. If another change altered the
+        same requirement, the caller must merge the current text into the delta
+        and name every overlapping requirement explicitly in ``accept_overlap``.
+        Updating the baseline snapshot also changes the input fingerprint, so
+        evidence and reviews produced against the old baseline become stale.
+        """
 
         cdir = self.ws.change_dir(change_id)
-        manifest = self.ws.read_manifest(cdir)
-        clean_reason = (reason or "").strip()
-        if not clean_reason or len(clean_reason) > 500:
-            raise HelixError("Rebase requires a non-empty --reason (at most 500 characters).")
-        caps: list[str] = []
-        specs_dir = cdir / "specs"
-        if specs_dir.is_dir():
-            for entry in sorted(specs_dir.iterdir(), key=lambda p: p.name):
-                if entry.is_dir() and not entry.name.startswith(".") and (entry / "spec.md").is_file():
-                    validate_capability(entry.name)
-                    caps.append(entry.name)
-        if not caps:
-            raise HelixError("No delta specs found to rebase.")
-        new_baseline: dict[str, str | None] = {}
-        for cap in caps:
-            path = self.ws.canonical_path(cap)
-            new_baseline[cap] = sha256_file(path) if path.is_file() else None
-        now = utc_now()
-        history = (*manifest.history, {"at": now, "event": "rebased", "reason": clean_reason, "baseline": new_baseline})
-        updated = ChangeManifest(
-            id=manifest.id,
-            title=manifest.title,
-            track=manifest.track,
-            author=manifest.author,
-            created_at=manifest.created_at,
-            baseline=dict(sorted(new_baseline.items())),
-            history=history,
-            schema_version=manifest.schema_version,
-        )
-        self.ws.write_manifest(cdir, updated)
-        return evaluate_change(self.ws, change_id)
+        with self._change_lock(change_id, "rebase"):
+            manifest = self.ws.read_manifest(cdir)
+            clean_reason = (reason or "").strip()
+            if not clean_reason or len(clean_reason) > 500:
+                raise HelixError("Rebase requires a non-empty --reason (at most 500 characters).")
+            caps: list[str] = []
+            specs_dir = cdir / "specs"
+            if specs_dir.is_dir():
+                for entry in sorted(specs_dir.iterdir(), key=lambda p: p.name):
+                    if entry.is_dir() and not entry.name.startswith(".") and (entry / "spec.md").is_file():
+                        validate_capability(entry.name)
+                        caps.append(entry.name)
+            if not caps:
+                raise HelixError("No delta specs found to rebase.")
+
+            accepted: list[str] = []
+            for raw_id in accept_overlap or []:
+                rid = raw_id.strip()
+                if rid and rid not in accepted:
+                    accepted.append(rid)
+            accepted_set = set(accepted)
+
+            overlap_ids: list[str] = []
+            for cap in caps:
+                delta_path = cdir / "specs" / cap / "spec.md"
+                delta, delta_issues = parse_delta(delta_path.read_text(encoding="utf-8"), cap)
+                if delta_issues:
+                    raise HelixError(
+                        f"Cannot rebase while delta '{cap}' is invalid: {'; '.join(delta_issues)}",
+                        exit_code=1,
+                    )
+                touched = [req.id for req in (*delta.modified, *delta.removed)]
+                if not touched:
+                    continue
+                snapshot_path = cdir / "baseline" / f"{cap}.md"
+                current_path = self.ws.canonical_path(cap)
+                base_spec: CanonicalSpec | None = None
+                current_spec: CanonicalSpec | None = None
+                if snapshot_path.is_file():
+                    base_spec, base_issues = parse_canonical(
+                        snapshot_path.read_text(encoding="utf-8"), cap
+                    )
+                    if base_issues:
+                        raise HelixError(
+                            f"Cannot rebase safely: baseline snapshot for '{cap}' is invalid: {'; '.join(base_issues)}",
+                            exit_code=1,
+                        )
+                if current_path.is_file():
+                    current_spec, current_issues = parse_canonical(
+                        current_path.read_text(encoding="utf-8"), cap
+                    )
+                    if current_issues:
+                        raise HelixError(
+                            f"Cannot rebase safely: current canonical spec '{cap}' is invalid: {'; '.join(current_issues)}",
+                            exit_code=1,
+                        )
+                if base_spec is None:
+                    # Legacy change without a snapshot, or a capability that did
+                    # not exist at creation: every touched existing requirement
+                    # is conservatively treated as overlapping.
+                    overlap_ids.extend(touched)
+                elif current_spec is None:
+                    base_ids = {req.id for req in base_spec.requirements}
+                    overlap_ids.extend(rid for rid in touched if rid in base_ids)
+                else:
+                    base_by_id = {req.id: req for req in base_spec.requirements}
+                    current_by_id = {req.id: req for req in current_spec.requirements}
+                    for rid in touched:
+                        base_req = base_by_id.get(rid)
+                        current_req = current_by_id.get(rid)
+                        if base_req is None or current_req is None or current_req != base_req:
+                            overlap_ids.append(rid)
+
+            overlap_set = set(overlap_ids)
+            unknown = sorted(accepted_set - overlap_set)
+            if unknown:
+                raise HelixError(
+                    "--accept-overlap names requirement(s) with no detected overlap: "
+                    f"{', '.join(unknown)}. Run 'spechelix check {change_id}' to inspect conflicts.",
+                    exit_code=1,
+                )
+            missing = sorted(overlap_set - accepted_set)
+            if missing:
+                flags = " ".join(f"--accept-overlap {rid}" for rid in missing)
+                raise HelixError(
+                    "Rebase blocked by overlapping requirement(s): "
+                    f"{', '.join(missing)}. Another change modified or removed them since this "
+                    "change's baseline. Review the current canonical text, merge it into your "
+                    "delta, then re-run explicitly:\n"
+                    f'  spechelix rebase {change_id} --reason "..." {flags}',
+                    exit_code=1,
+                )
+
+            old_manifest_bytes = (cdir / "change.json").read_bytes()
+            old_snapshots: dict[str, bytes | None] = {}
+            new_baseline: dict[str, str | None] = {}
+            for cap in caps:
+                snapshot_path = cdir / "baseline" / f"{cap}.md"
+                old_snapshots[cap] = snapshot_path.read_bytes() if snapshot_path.is_file() else None
+                path = self.ws.canonical_path(cap)
+                new_baseline[cap] = sha256_file(path) if path.is_file() else None
+
+            now = utc_now()
+            history = (
+                *manifest.history,
+                {
+                    "at": now,
+                    "event": "rebased",
+                    "reason": clean_reason,
+                    "baseline": new_baseline,
+                    "accepted_overlaps": sorted(accepted_set & overlap_set),
+                },
+            )
+            updated = ChangeManifest(
+                id=manifest.id,
+                title=manifest.title,
+                track=manifest.track,
+                author=manifest.author,
+                created_at=manifest.created_at,
+                baseline=dict(sorted(new_baseline.items())),
+                history=history,
+                schema_version=manifest.schema_version,
+            )
+            try:
+                for cap in caps:
+                    snapshot_path = cdir / "baseline" / f"{cap}.md"
+                    current_path = self.ws.canonical_path(cap)
+                    if current_path.is_file():
+                        atomic_write_bytes(snapshot_path, current_path.read_bytes())
+                    else:
+                        snapshot_path.unlink(missing_ok=True)
+                self.ws.write_manifest(cdir, updated)
+            except Exception as exc:
+                rollback_problems: list[str] = []
+                try:
+                    atomic_write_bytes(cdir / "change.json", old_manifest_bytes)
+                except OSError as rollback_exc:
+                    rollback_problems.append(f"manifest: {rollback_exc}")
+                for cap, old_bytes in old_snapshots.items():
+                    try:
+                        snapshot_path = cdir / "baseline" / f"{cap}.md"
+                        if old_bytes is None:
+                            snapshot_path.unlink(missing_ok=True)
+                        else:
+                            atomic_write_bytes(snapshot_path, old_bytes)
+                    except OSError as rollback_exc:
+                        rollback_problems.append(f"{cap} snapshot: {rollback_exc}")
+                if rollback_problems:
+                    raise HelixError(
+                        f"Rebase failed: {exc}. Rollback problems: {'; '.join(rollback_problems)}",
+                        exit_code=1,
+                    ) from exc
+                raise HelixError(f"Rebase failed and was rolled back: {exc}", exit_code=1) from exc
+            return evaluate_change(self.ws, change_id)
 
     # ------------------------------------------------------------------ proof
 
@@ -419,6 +640,19 @@ class SpecHelix:
         """
 
         cdir = self.ws.change_dir(change_id)
+        with self._change_lock(change_id, "prove"):
+            return self._prove_locked(cdir, gate_ids=gate_ids, timeout=timeout, purpose="prove")
+
+    def _prove_locked(
+        self,
+        cdir: Path,
+        *,
+        gate_ids: list[str] | None = None,
+        timeout: int | None = None,
+        purpose: str = "prove",
+    ) -> dict[str, Any]:
+        """Run gates while the caller already holds the change lock."""
+
         manifest = self.ws.read_manifest(cdir)
         gates_path = cdir / "gates.json"
         if not gates_path.is_file():
@@ -471,47 +705,69 @@ class SpecHelix:
         results: list[dict[str, Any]] = []
         for gate in selected:
             effective_timeout = timeout if timeout is not None else gate.timeout
-            results.append(self._prove_one(cdir, manifest, gate, effective_timeout))
-        return {"change": manifest.id, "passed": all(item["passed"] for item in results), "results": results}
+            results.append(self._prove_one(cdir, manifest, gate, effective_timeout, purpose=purpose))
+        return {
+            "change": manifest.id,
+            "passed": all(item["passed"] for item in results),
+            "purpose": purpose,
+            "results": results,
+        }
 
     def _prove_one(
-        self, cdir: Path, manifest: ChangeManifest, gate: Gate, timeout: int
+        self,
+        cdir: Path,
+        manifest: ChangeManifest,
+        gate: Gate,
+        timeout: int,
+        *,
+        purpose: str = "prove",
     ) -> dict[str, Any]:
         before = compute_fingerprint(self.ws.root, cdir, manifest)
+        cdir_resolved = cdir.resolve()
+        report_path = (cdir / gate.report_path).resolve()
+        try:
+            report_path.relative_to(cdir_resolved)
+        except ValueError as exc:  # pragma: no cover - defense in depth; parser validates
+            raise HelixError(
+                f"Gate '{gate.id}' report path escapes the change directory: {gate.report_path}"
+            ) from exc
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        # Remove any previous report so a gate cannot pass on a stale artifact.
+        with suppress(OSError):
+            report_path.unlink()
         now = datetime.now(UTC)
         started_at = now.isoformat(timespec="microseconds").replace("+00:00", "Z")
         stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
         started_monotonic = time.monotonic()
-        timed_out = False
         timed_out_message = ""
-        stdout_bytes = b""
-        stderr_bytes = b""
-        returncode: int | None = None
-        try:
-            completed = subprocess.run(
-                gate.command,
-                cwd=self.ws.root,
-                shell=True,
-                capture_output=True,
-                timeout=timeout,
-                check=False,
-            )
-            stdout_bytes = completed.stdout or b""
-            stderr_bytes = completed.stderr or b""
-            returncode = completed.returncode
-        except subprocess.TimeoutExpired as exc:
-            timed_out = True
-            stdout_bytes = _as_bytes(exc.stdout)
-            stderr_bytes = _as_bytes(exc.stderr)
+        outcome = _run_gate_command(gate.command, self.ws.root, timeout)
+        timed_out = outcome.timed_out
+        stdout_bytes = outcome.stdout
+        stderr_bytes = outcome.stderr
+        returncode = outcome.returncode
+        if outcome.launch_error:
+            stderr_bytes = (
+                stderr_bytes
+                + f"\nCould not start gate command: {outcome.launch_error}".encode()
+            ).strip()
+        if timed_out:
             timed_out_message = f"Timed out after {timeout} seconds."
             stderr_bytes = (stderr_bytes + b"\n" + timed_out_message.encode("utf-8")).strip()
-        except OSError as exc:
-            stderr_bytes = f"Could not start gate command: {exc}".encode()
-            returncode = 127
         duration_ms = int((time.monotonic() - started_monotonic) * 1000)
+
+        counts, result_error = validate_report_file(report_path, gate.report_format)
+        result_ok, result_error = green_result(counts, result_error)
+        report_sha = _sha256_bytes(report_path.read_bytes()) if report_path.is_file() else None
+
         after = compute_fingerprint(self.ws.root, cdir, manifest)
         fingerprint_changed = before.digest != after.digest
-        passed = returncode == 0 and not timed_out and not fingerprint_changed
+        passed = (
+            returncode == 0
+            and not timed_out
+            and not fingerprint_changed
+            and outcome.launch_error is None
+            and result_ok
+        )
 
         stdout_text = stdout_bytes.decode("utf-8", errors="replace")
         stderr_text = stderr_bytes.decode("utf-8", errors="replace")
@@ -523,6 +779,7 @@ class SpecHelix:
             "schema_version": SCHEMA_VERSION,
             "change_id": manifest.id,
             "gate_id": gate.id,
+            "purpose": purpose,
             "command": gate.command,
             "acceptance": list(gate.acceptance),
             "started_at": started_at,
@@ -532,6 +789,14 @@ class SpecHelix:
             "exit_code": returncode,
             "timed_out": timed_out,
             "passed": passed,
+            "result": counts.to_dict() if counts is not None else None,
+            "result_ok": result_ok,
+            "result_error": result_error,
+            "report": {
+                "format": gate.report_format,
+                "path": gate.report_path,
+                "sha256": report_sha,
+            },
             "fingerprint": before.digest,
             "fingerprint_after": after.digest,
             "fingerprint_changed": fingerprint_changed,
@@ -558,10 +823,15 @@ class SpecHelix:
             detail = timed_out_message
         elif fingerprint_changed:
             detail = "workspace changed while the gate ran; evidence is invalid"
+        elif outcome.launch_error:
+            detail = f"could not start gate command: {outcome.launch_error}"
         elif returncode != 0:
             detail = f"exit code {returncode}"
+        elif not result_ok:
+            detail = result_error or "structured result report is not green"
         return {
             "gate": gate.id,
+            "purpose": purpose,
             "passed": passed,
             "exit_code": returncode,
             "timed_out": timed_out,
@@ -572,17 +842,37 @@ class SpecHelix:
             "evidence_path": relative_to_root,
             "detail": detail,
             "command": gate.command,
+            "result": counts.to_dict() if counts is not None else None,
+            "result_error": result_error,
+            "report_path": (cdir / gate.report_path).relative_to(self.ws.root).as_posix(),
+            "report_sha256": report_sha,
         }
 
     # ------------------------------------------------------------------ archive
 
     def archive(self, change_id: str) -> dict[str, Any]:
-        """Merge a verified change into canonical specs and archive it atomically."""
+        """Re-verify gates on the current tree, then merge and archive atomically.
+
+        Existing passing evidence is a precondition, never the final proof: the
+        configured gates are executed again while holding the change lock. Any
+        failure, timeout, or workspace change during re-verification refuses the
+        archive before any canonical file is written.
+        """
 
         cdir = self.ws.change_dir(change_id)
+        with self._change_lock(change_id, "archive"):
+            return self._archive_locked(cdir, change_id)
+
+    def _archive_locked(self, cdir: Path, change_id: str) -> dict[str, Any]:
         report = evaluate_change(self.ws, change_id)
         if not report.can_archive or report.errors:
             raise ArchiveBlockedError(change_id, report)
+
+        rerun = self._prove_locked(cdir, gate_ids=None, timeout=None, purpose="archive")
+        report = evaluate_change(self.ws, change_id)
+        if not rerun["passed"] or not report.can_archive or report.errors:
+            raise ArchiveBlockedError(change_id, report)
+
         manifest = self.ws.read_manifest(cdir)
 
         project_specs: dict[str, CanonicalSpec] = {}
@@ -648,7 +938,7 @@ class SpecHelix:
             specs_after[cap] = sha256_text(rendered)
 
         now_dt = datetime.now(UTC)
-        archived_at = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        archived_at = now_dt.isoformat(timespec="microseconds").replace("+00:00", "Z")
         local_date = now_dt.astimezone().strftime("%Y-%m-%d")
         final_dir = self.ws.archive_dir / f"{local_date}-{manifest.id}"
         if final_dir.exists():
@@ -671,6 +961,7 @@ class SpecHelix:
             "author": manifest.author,
             "created_at": manifest.created_at,
             "archived_at": archived_at,
+            "generator_version": __version__,
             "policy_version": POLICY_VERSION,
             "operations": operations,
             "acceptance_covered": sorted(
@@ -680,6 +971,20 @@ class SpecHelix:
             "specs_after": dict(sorted(specs_after.items())),
             "evidence_digest": _digest_mapping(evidence_artifacts),
             "artifacts": artifacts,
+            "archive_reverification": {
+                "performed_at": archived_at,
+                "fingerprint": rerun["results"][0]["fingerprint"] if rerun["results"] else None,
+                "results": [
+                    {
+                        "gate": item["gate"],
+                        "passed": item["passed"],
+                        "exit_code": item["exit_code"],
+                        "recorded_at": item["recorded_at"],
+                        "evidence_path": item["evidence_path"],
+                    }
+                    for item in rerun["results"]
+                ],
+            },
         }
 
         moved = False
@@ -714,7 +1019,7 @@ class SpecHelix:
                         if parent.is_dir() and not any(parent.iterdir()):
                             parent.rmdir()
                     else:
-                        atomic_write_text(target, original.decode("utf-8"))
+                        atomic_write_bytes(target, original)
                 except OSError as rollback_exc:
                     rollback_problems.append(f"could not restore spec '{cap}': {rollback_exc}")
             suffix = ""
@@ -731,6 +1036,8 @@ class SpecHelix:
             "specs_before": dict(sorted(specs_before.items())),
             "specs_after": dict(sorted(specs_after.items())),
             "manifest": archive_manifest,
+            "reverified": True,
+            "reverification": archive_manifest["archive_reverification"]["results"],
         }
 
     # ------------------------------------------------------------------ doctor
@@ -758,6 +1065,25 @@ class SpecHelix:
         agents_text = agents_path.read_text(encoding="utf-8") if agents_path.is_file() else ""
         if "<!-- spechelix:begin" not in agents_text or "<!-- spechelix:end -->" not in agents_text:
             warnings.append("AGENTS.md has no SpecHelix managed block; run 'spechelix init --force'.")
+
+        locks_dir = self.ws.helix_dir / "locks"
+        if locks_dir.is_dir():
+            for lock_path in sorted(locks_dir.glob("*.lock")):
+                rel_lock = lock_path.relative_to(self.ws.root).as_posix()
+                try:
+                    holder = json.loads(lock_path.read_text(encoding="utf-8"))
+                    summary = (
+                        f"operation={holder.get('operation')}, pid={holder.get('pid')}, "
+                        f"host={holder.get('host')}, acquired_at={holder.get('acquired_at')}"
+                        if isinstance(holder, dict)
+                        else "unreadable holder metadata"
+                    )
+                except (OSError, json.JSONDecodeError):
+                    summary = "unreadable holder metadata"
+                warnings.append(
+                    f"Lock file present: {rel_lock} ({summary}). If no SpecHelix operation is "
+                    "still running (for example after a crash), remove it manually."
+                )
 
         project_specs: dict[str, CanonicalSpec] = {}
         for path in self.ws.canonical_spec_paths():
@@ -792,6 +1118,7 @@ class SpecHelix:
                     ac_seen[acceptance.id] = cap
 
         archived_count = 0
+        archive_entries: list[dict[str, Any]] = []
         if self.ws.archive_dir.is_dir():
             for folder in sorted(p for p in self.ws.archive_dir.iterdir() if p.is_dir()):
                 if folder.name.startswith("."):
@@ -833,6 +1160,153 @@ class SpecHelix:
                     errors.append(
                         f"Archive '{folder.name}' integrity check failed ({'; '.join(detail)})."
                     )
+                    continue
+
+                # Manifest metadata must agree with the archived change.json,
+                # which is itself covered by the artifact hashes above.
+                try:
+                    archived_change = validate_manifest_data(
+                        read_json(folder / "change.json", what="archived change manifest"),
+                        expected_id=raw.get("change_id") if isinstance(raw.get("change_id"), str) else None,
+                    )
+                except HelixError as exc:
+                    errors.append(f"Archive '{folder.name}' change.json is invalid: {exc.message}")
+                    archived_change = None
+                if archived_change is not None:
+                    expected_meta = {
+                        "change_id": archived_change.id,
+                        "title": archived_change.title,
+                        "track": archived_change.track,
+                        "author": archived_change.author,
+                        "created_at": archived_change.created_at,
+                    }
+                    for key, expected_value in expected_meta.items():
+                        if raw.get(key) != expected_value:
+                            errors.append(
+                                f"Archive '{folder.name}' manifest field '{key}' does not match its archived change.json."
+                            )
+
+                if not isinstance(raw.get("archived_at"), str) or not raw["archived_at"].strip():
+                    errors.append(f"Archive '{folder.name}' manifest has no valid archived_at.")
+                if not isinstance(raw.get("policy_version"), int) or isinstance(raw.get("policy_version"), bool):
+                    errors.append(f"Archive '{folder.name}' manifest has no valid policy_version.")
+                for field in ("specs_before", "specs_after"):
+                    mapping = raw.get(field)
+                    if not isinstance(mapping, dict) or not all(
+                        isinstance(cap, str) and (value is None or _is_sha256(value))
+                        for cap, value in mapping.items()
+                    ):
+                        errors.append(f"Archive '{folder.name}' manifest has invalid {field}.")
+
+                # Recompute delta operations from the archived delta specs.
+                recomputed_ops: dict[str, list[str]] = {"added": [], "modified": [], "removed": []}
+                specs_root = folder / "specs"
+                if specs_root.is_dir():
+                    for entry in sorted(p for p in specs_root.iterdir() if p.is_dir()):
+                        delta_file = entry / "spec.md"
+                        if not delta_file.is_file():
+                            continue
+                        try:
+                            delta, delta_issues = parse_delta(
+                                delta_file.read_text(encoding="utf-8"), entry.name
+                            )
+                        except (OSError, HelixError):
+                            delta_issues = ["unreadable delta"]
+                            delta = None
+                        if delta_issues or delta is None:
+                            errors.append(
+                                f"Archive '{folder.name}' contains an invalid delta spec for '{entry.name}'."
+                            )
+                            continue
+                        recomputed_ops["added"].extend(req.id for req in delta.added)
+                        recomputed_ops["modified"].extend(req.id for req in delta.modified)
+                        recomputed_ops["removed"].extend(req.id for req in delta.removed)
+                declared_ops = raw.get("operations")
+                if declared_ops != {key: sorted(value) for key, value in recomputed_ops.items()} and declared_ops != recomputed_ops:
+                    errors.append(
+                        f"Archive '{folder.name}' manifest operations do not match its archived delta specs."
+                    )
+
+                # Evidence must agree with the manifest's recorded policy version.
+                declared_policy = raw.get("policy_version")
+                evidence_policies: set[int] = set()
+                evidence_root = folder / "evidence" / "gates"
+                if evidence_root.is_dir():
+                    for evidence_file in sorted(evidence_root.rglob("*.json")):
+                        try:
+                            evidence_raw = json.loads(evidence_file.read_text(encoding="utf-8"))
+                        except (OSError, json.JSONDecodeError):
+                            errors.append(
+                                f"Archive '{folder.name}' has unreadable evidence file "
+                                f"{evidence_file.relative_to(folder).as_posix()}."
+                            )
+                            continue
+                        if isinstance(evidence_raw, dict) and isinstance(evidence_raw.get("policy_version"), int):
+                            evidence_policies.add(evidence_raw["policy_version"])
+                if evidence_policies and declared_policy not in evidence_policies:
+                    errors.append(
+                        f"Archive '{folder.name}' manifest policy_version {declared_policy} "
+                        f"does not match evidence policy_version(s) {sorted(evidence_policies)}."
+                    )
+                archive_entries.append({"folder": folder, "name": folder.name, "manifest": raw})
+
+        # Verify that archive transitions form one chain per capability and
+        # that the current canonical specs equal the chain's final state.
+        prior_state: dict[str, str] = {}
+        for entry in sorted(
+            archive_entries,
+            key=lambda item: (str(item["manifest"].get("archived_at", "")), item["name"]),
+        ):
+            raw = entry["manifest"]
+            folder = entry["folder"]
+            name = entry["name"]
+            before = raw.get("specs_before")
+            after = raw.get("specs_after")
+            if not isinstance(before, dict) or not isinstance(after, dict):
+                continue
+            extra_after = sorted(set(after) - set(before))
+            if extra_after:
+                errors.append(
+                    f"Archive '{name}' specs_after mentions capability not in specs_before: {', '.join(extra_after)}."
+                )
+            for cap, before_hash in before.items():
+                if cap not in after:
+                    errors.append(f"Archive '{name}' specs_before mentions '{cap}' without specs_after.")
+                    continue
+                after_hash = after[cap]
+                if before_hash is None:
+                    if cap in prior_state:
+                        errors.append(
+                            f"Archive '{name}' claims capability '{cap}' was new, but earlier archives already established it."
+                        )
+                elif cap in prior_state:
+                    if prior_state[cap] != before_hash:
+                        errors.append(
+                            f"Archive '{name}' breaks the canonical chain for '{cap}': specs_before does not match the previous specs_after."
+                        )
+                else:
+                    snapshot = folder / "baseline" / f"{cap}.md"
+                    if snapshot.is_file() and sha256_file(snapshot) != before_hash:
+                        errors.append(
+                            f"Archive '{name}' specs_before for '{cap}' does not match its archived baseline snapshot."
+                        )
+                if not _is_sha256(after_hash):
+                    errors.append(f"Archive '{name}' has invalid specs_after hash for '{cap}'.")
+                    continue
+                prior_state[cap] = after_hash
+
+        for cap, expected_hash in sorted(prior_state.items()):
+            path = self.ws.canonical_path(cap)
+            actual_hash = sha256_file(path) if path.is_file() else None
+            if actual_hash != expected_hash:
+                errors.append(
+                    f"Canonical spec '{cap}' does not match the latest archive manifest (drift or manual edit)."
+                )
+        for cap in sorted(project_specs):
+            if cap not in prior_state:
+                errors.append(
+                    f"Canonical capability '{cap}' has no archive provenance; canonical specs may only change through archive."
+                )
 
         active_reports = self.check()
         for report in active_reports:
@@ -857,12 +1331,83 @@ class SpecHelix:
         }
 
 
-def _as_bytes(value: str | bytes | None) -> bytes:
-    if value is None:
-        return b""
-    if isinstance(value, bytes):
-        return value
-    return value.encode("utf-8", errors="replace")
+@dataclass(frozen=True, slots=True)
+class _CommandOutcome:
+    returncode: int | None
+    stdout: bytes
+    stderr: bytes
+    timed_out: bool
+    launch_error: str | None = None
+
+
+def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
+    """Best-effort termination of the gate's whole process tree.
+
+    On Windows ``proc.kill`` only terminates cmd.exe; the real test process may
+    survive and keep the pipes open. ``taskkill /T`` terminates the tree. On
+    POSIX the gate is started in its own session so the process group can be
+    killed as a unit. This is a best-effort local safeguard, not a sandbox.
+    """
+
+    if os.name == "nt":
+        with suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        with suppress(OSError):
+            proc.kill()
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        with suppress(OSError):
+            proc.kill()
+
+
+def _run_gate_command(command: str, cwd: Path, timeout: int) -> _CommandOutcome:
+    """Execute a trusted gate command with a timeout and process-tree cleanup."""
+
+    popen_kwargs: dict[str, Any] = {
+        "cwd": cwd,
+        "shell": True,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+    }
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        popen_kwargs["start_new_session"] = True
+    try:
+        proc = subprocess.Popen(command, **popen_kwargs)
+    except OSError as exc:
+        return _CommandOutcome(127, b"", b"", False, str(exc))
+    try:
+        stdout_bytes, stderr_bytes = proc.communicate(timeout=timeout)
+        return _CommandOutcome(proc.returncode, stdout_bytes or b"", stderr_bytes or b"", False)
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(proc)
+        stdout_bytes = b""
+        stderr_bytes = b""
+        try:
+            stdout_bytes, stderr_bytes = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            with suppress(OSError):
+                proc.kill()
+            try:
+                stdout_bytes, stderr_bytes = proc.communicate(timeout=2)
+            except (subprocess.TimeoutExpired, OSError, ValueError):
+                for stream in (proc.stdout, proc.stderr):
+                    if stream is not None:
+                        with suppress(OSError):
+                            stream.close()
+        except (OSError, ValueError):
+            pass
+        return _CommandOutcome(None, stdout_bytes or b"", stderr_bytes or b"", True)
 
 
 def _sha256_bytes(data: bytes) -> str:

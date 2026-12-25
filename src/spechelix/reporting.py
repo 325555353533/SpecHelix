@@ -1,0 +1,167 @@
+"""Structured check-result contract for verification gates.
+
+A zero exit code alone cannot distinguish "all tests passed" from "no tests
+ran" or "every test was skipped". Every gate in gates schema v2 must write a
+machine-readable report in one of two formats:
+
+* ``spechelix-json`` — a small explicit count envelope:
+  ``{"schema_version":1,"tests_run":N,"tests_passed":N,"tests_failed":N,
+  "tests_errors":N,"tests_skipped":N}``
+* ``junit-xml`` — standard JUnit XML produced by many runners; testcase nodes
+  are classified as error, failure, skipped, or passed.
+
+Only a report with at least one executed check, zero skipped/failed/errors and
+consistent counts is green.
+"""
+
+from __future__ import annotations
+
+import json
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .models import REPORT_FORMATS, RESULT_SCHEMA_VERSION
+
+_COUNT_KEYS = ("tests_run", "tests_passed", "tests_failed", "tests_errors", "tests_skipped")
+
+
+@dataclass(frozen=True, slots=True)
+class CheckCounts:
+    tests_run: int
+    tests_passed: int
+    tests_failed: int = 0
+    tests_errors: int = 0
+    tests_skipped: int = 0
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "tests_run": self.tests_run,
+            "tests_passed": self.tests_passed,
+            "tests_failed": self.tests_failed,
+            "tests_errors": self.tests_errors,
+            "tests_skipped": self.tests_skipped,
+        }
+
+
+def counts_from_mapping(raw: Any) -> tuple[CheckCounts | None, str | None]:
+    """Validate a count envelope and return ``(counts, error)``."""
+
+    if not isinstance(raw, dict):
+        return None, "result counts must be an object"
+    values: dict[str, int] = {}
+    for key in _COUNT_KEYS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return None, f"result count '{key}' must be a non-negative integer"
+        values[key] = value
+    if values["tests_run"] != (
+        values["tests_passed"] + values["tests_failed"] + values["tests_errors"] + values["tests_skipped"]
+    ):
+        return None, "result counts are inconsistent: tests_run must equal passed + failed + errors + skipped"
+    return CheckCounts(**values), None
+
+
+def green_result(counts: CheckCounts | None, error: str | None = None) -> tuple[bool, str | None]:
+    """Return ``(is_green, reason)`` for validated counts."""
+
+    if error is not None or counts is None:
+        return False, error or "structured result report is missing or invalid"
+    if counts.tests_run == 0:
+        return False, "structured report executed 0 checks"
+    if counts.tests_skipped:
+        return False, f"structured report has {counts.tests_skipped} skipped check(s)"
+    if counts.tests_failed:
+        return False, f"structured report has {counts.tests_failed} failed check(s)"
+    if counts.tests_errors:
+        return False, f"structured report has {counts.tests_errors} errored check(s)"
+    return True, None
+
+
+def _load_spechelix_json(path: Path) -> tuple[CheckCounts | None, str | None]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, "structured result report was not written"
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"structured result report cannot be parsed: {exc}"
+    if not isinstance(raw, dict):
+        return None, "structured result report must be a JSON object"
+    if raw.get("schema_version") != RESULT_SCHEMA_VERSION or isinstance(raw.get("schema_version"), bool):
+        return None, f"structured result report schema_version must be {RESULT_SCHEMA_VERSION}"
+    unexpected = sorted(set(raw) - {"schema_version", *_COUNT_KEYS})
+    if unexpected:
+        return None, "structured result report has unexpected field(s): " + ", ".join(unexpected)
+    counts, error = counts_from_mapping(raw)
+    if counts is not None:
+        counts, error = _validated_counts(counts)
+    return counts, error
+
+
+def _load_junit_xml(path: Path) -> tuple[CheckCounts | None, str | None]:
+    if not path.is_file():
+        return None, "JUnit XML report was not written"
+    try:
+        tree = ET.parse(path)
+    except (OSError, ET.ParseError) as exc:
+        return None, f"JUnit XML report cannot be parsed: {exc}"
+    root = tree.getroot()
+    cases = [element for element in root.iter() if _local_name(element.tag) == "testcase"]
+    passed = failed = errors = skipped = 0
+    for case in cases:
+        has_error = has_failure = has_skipped = False
+        for child in case:
+            local = _local_name(child.tag)
+            if local == "error":
+                has_error = True
+            elif local == "failure":
+                has_failure = True
+            elif local == "skipped":
+                has_skipped = True
+        if has_error:
+            errors += 1
+        elif has_failure:
+            failed += 1
+        elif has_skipped:
+            skipped += 1
+        else:
+            passed += 1
+    counts = CheckCounts(
+        tests_run=len(cases),
+        tests_passed=passed,
+        tests_failed=failed,
+        tests_errors=errors,
+        tests_skipped=skipped,
+    )
+    return _validated_counts(counts)
+
+
+def _validated_counts(counts: CheckCounts) -> tuple[CheckCounts | None, str | None]:
+    mapped = {"tests_run": counts.tests_run, "tests_passed": counts.tests_passed, "tests_failed": counts.tests_failed, "tests_errors": counts.tests_errors, "tests_skipped": counts.tests_skipped}
+    return counts_from_mapping(mapped)
+
+
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def validate_report_file(path: Path, report_format: str) -> tuple[CheckCounts | None, str | None]:
+    """Parse *path* according to *report_format* and validate counts."""
+
+    if report_format not in REPORT_FORMATS:
+        return None, f"unsupported report format: {report_format}"
+    if not path.is_file():
+        if report_format == "junit-xml":
+            return None, "JUnit XML report was not written"
+        return None, "structured result report was not written"
+    if report_format == "spechelix-json":
+        return _load_spechelix_json(path)
+    return _load_junit_xml(path)
+
+
+def result_is_green(counts: Any) -> tuple[bool, str | None]:
+    """Check raw recorded counts (from evidence JSON) for a green result."""
+
+    parsed, error = counts_from_mapping(counts)
+    return green_result(parsed, error)

@@ -2,8 +2,9 @@
 
 Evidence from ``prove`` or ``review`` is valid only while the digest below is
 unchanged. The digest covers the constitution, the change's proposal, design,
-delta specs and gates, plus the project's source tree. Task checkboxes are
-intentionally excluded so marking a task done does not invalidate test evidence.
+delta specs, gates, accepted baseline/snapshot, plus the project's source tree.
+Task checkboxes are intentionally excluded so marking a task done does not
+invalidate test evidence.
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ from typing import Any
 
 from .models import ChangeManifest
 
-FINGERPRINT_SCHEMA_VERSION = 1
-POLICY_VERSION = 1
+FINGERPRINT_SCHEMA_VERSION = 2
+POLICY_VERSION = 2
 
 _EXCLUDED_DIRS = {
     ".git",
@@ -86,8 +87,20 @@ def _run_git(root: Path, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> sub
 def _is_git_repo(root: Path) -> bool:
     if shutil.which("git") is None:
         return False
-    result = _run_git(root, ["rev-parse", "--is-inside-work-tree"])
-    return bool(result and result.returncode == 0 and result.stdout.strip() == b"true")
+    # Only use git enumeration when *root* is the repository top level. For a
+    # nested workspace (including one ignored by a parent .gitignore) git's
+    # ls-files view can be empty or filtered by the parent's rules, so the
+    # deterministic filesystem walk is the correct fallback there.
+    result = _run_git(root, ["rev-parse", "--show-toplevel"])
+    if not result or result.returncode != 0:
+        return False
+    top = result.stdout.decode("utf-8", errors="surrogateescape").strip()
+    if not top:
+        return False
+    try:
+        return Path(top).resolve() == root.resolve()
+    except OSError:
+        return False
 
 
 def list_source_files(root: Path) -> list[str]:
@@ -221,6 +234,13 @@ def compute_fingerprint(root: Path, change_dir: Path, manifest: ChangeManifest) 
             rel = file.relative_to(change_dir).as_posix()
             spec_entries.append({"path": rel, "sha256": _file_sha(file)})
 
+    baseline_entries: list[dict[str, Any]] = []
+    baseline_dir = change_dir / "baseline"
+    if baseline_dir.is_dir():
+        for file in sorted(path for path in baseline_dir.rglob("*") if path.is_file()):
+            rel = file.relative_to(change_dir).as_posix()
+            baseline_entries.append({"path": rel, "sha256": _file_sha(file)})
+
     payload: dict[str, Any] = {
         "schema_version": FINGERPRINT_SCHEMA_VERSION,
         "policy_version": POLICY_VERSION,
@@ -230,6 +250,8 @@ def compute_fingerprint(root: Path, change_dir: Path, manifest: ChangeManifest) 
         "design_sha256": _file_sha(change_dir / "design.md"),
         "gates_sha256": _file_sha(change_dir / "gates.json"),
         "specs": spec_entries,
+        "baseline": dict(sorted(manifest.baseline.items())),
+        "baseline_snapshots": baseline_entries,
         "code_digest": code_digest,
         "file_count": file_count,
     }

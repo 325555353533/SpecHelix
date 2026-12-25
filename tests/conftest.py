@@ -13,6 +13,31 @@ import pytest
 from spechelix.policy import TRACK_POLICY
 from spechelix.service import SpecHelix
 
+GATE_RUNNER_FILENAME = "_run_test_gate.py"
+GATE_RUNNER_CODE = (
+    "from __future__ import annotations\n"
+    "import json, subprocess, sys\n"
+    "from pathlib import Path\n"
+    "\n"
+    "def main() -> int:\n"
+    "    script, report = sys.argv[1], Path(sys.argv[2])\n"
+    "    proc = subprocess.run([sys.executable, script], check=False)\n"
+    "    report.parent.mkdir(parents=True, exist_ok=True)\n"
+    "    payload = {\n"
+    "        'schema_version': 1,\n"
+    "        'tests_run': 1,\n"
+    "        'tests_passed': 1 if proc.returncode == 0 else 0,\n"
+    "        'tests_failed': 0 if proc.returncode == 0 else 1,\n"
+    "        'tests_errors': 0,\n"
+    "        'tests_skipped': 0,\n"
+    "    }\n"
+    "    report.write_text(json.dumps(payload), encoding='utf-8')\n"
+    "    return proc.returncode\n"
+    "\n"
+    "if __name__ == '__main__':\n"
+    "    raise SystemExit(main())\n"
+)
+
 
 @pytest.fixture
 def svc(tmp_path: Path) -> SpecHelix:
@@ -25,6 +50,23 @@ def command_for(script: str) -> str:
     if os.name == "nt":
         return subprocess.list2cmdline([sys.executable, script])
     return f"{shlex.quote(sys.executable)} {shlex.quote(script)}"
+
+
+def ensure_gate_runner(root: Path) -> None:
+    runner = root / GATE_RUNNER_FILENAME
+    if not runner.exists():
+        write_script(root, GATE_RUNNER_FILENAME, GATE_RUNNER_CODE)
+
+
+def wrapped_gate_command(root: Path, script: str, change_id: str, gate_id: str = "tests") -> str:
+    """Return a command that runs a test script and writes a structured count report."""
+
+    ensure_gate_runner(root)
+    report_rel = f".spechelix/changes/{change_id}/evidence/reports/{gate_id}.json"
+    args = [sys.executable, GATE_RUNNER_FILENAME, script, report_rel]
+    if os.name == "nt":
+        return subprocess.list2cmdline(args)
+    return " ".join(shlex.quote(arg) for arg in args)
 
 
 def write_script(root: Path, name: str, code: str) -> None:
@@ -69,7 +111,8 @@ def populate_single(
     suffix = req_id.split("-")[-1]
     ac = ac_id or f"AC-{suffix}.1"
     acceptance = gate_acceptance or [ac]
-    cmd = gate_command or command_for(script)
+    report_rel = f"evidence/reports/{gate_id}.json"
+    cmd = gate_command or wrapped_gate_command(root, script, change_id, gate_id)
 
     proposal_parts = {
         "Why": "Users need expiring sessions to reduce account takeover risk.",
@@ -128,13 +171,14 @@ def populate_single(
     if script and "*" not in script and "\\" not in script and "/" not in script:
         write_script(root, script, script_code)
     gates = {
-        "schema_version": 1,
+        "schema_version": 2,
         "gates": [
             {
                 "id": gate_id,
                 "command": cmd,
                 "acceptance": acceptance,
                 "description": "Automated acceptance verification",
+                "report": {"format": "spechelix-json", "path": report_rel},
             }
         ],
     }
