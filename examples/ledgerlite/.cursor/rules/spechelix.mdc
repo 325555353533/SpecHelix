@@ -50,11 +50,20 @@ When unsure, choose the higher track. Classification is a judgement call recorde
   Use `- [x]` for done, or `spechelix task <change> T001` (never falsify this). Multiple refs are comma-separated: `[FR-001, NFR-001]`. Every task must reference delta requirement IDs, and every ADDED/MODIFIED requirement must be referenced by at least one task. Prefer small, independently verifiable tasks.
 - `gates.json`:
   ```json
-  {"schema_version": 1, "gates": [
-    {"id": "tests", "command": "python -m pytest -q", "acceptance": ["AC-001.1", "AC-001.2"], "timeout": 300}
+  {"schema_version": 2, "gates": [
+    {
+      "id": "tests",
+      "command": "python -m pytest -q --junitxml=.spechelix/changes/add-login/evidence/reports/tests.xml",
+      "acceptance": ["AC-001.1", "AC-001.2"],
+      "report": {"format": "junit-xml", "path": "evidence/reports/tests.xml"},
+      "timeout": 300
+    }
   ]}
   ```
-  `command` is a shell command run from the repository root by `spechelix prove`; it is trusted repo code. Every gate must be run; all acceptance criteria from the delta must be covered by passing gates. Use one or more real commands that execute the relevant tests/checks. Do not point a gate at a command that cannot fail (e.g. `true`).
+  Schema **2 is mandatory**: exit code alone is never enough. Every gate must write a structured report under the change's `evidence/` directory (for example `evidence/reports/tests.xml`):
+  - `report.format = "junit-xml"`: standard JUnit XML; every `<testcase>` is classified as passed, failed, errored, or skipped. Zero cases, skips, failures, or errors are never green.
+  - `report.format = "spechelix-json"`: write a JSON envelope with `schema_version: 1` and non-negative integer counts `tests_run`, `tests_passed`, `tests_failed`, `tests_errors`, `tests_skipped` (run must equal the sum). Any non-test command check can be represented as one executed check, but **never** wrap a multi-test suite this way just to make skips look green.
+  `command` is a shell command run from the repository root by `spechelix prove`; it is trusted repo code. Old reports are deleted before a gate runs, so a gate cannot pass on a stale file. Every gate must be run; all acceptance criteria from the delta must be covered by passing gates. Do not point a gate at a command that cannot fail (e.g. `true`).
 
 Example delta:
 
@@ -82,17 +91,18 @@ Run all commands from the repository root (or pass `-C <dir>` before the subcomm
 4. **Specify.** Fill the delta with outcome requirements and falsifiable Given/When/Then scenarios. Delete unused placeholder sections. Avoid vague words ("fast", "robust") unless made measurable. A requirement without an observable acceptance criterion is incomplete. Existing behaviour changed by this delta must be MODIFIED explicitly.
 5. **Plan.** Write small tasks, each referencing requirements, covering every requirement. Tasks should be vertical slices with observable completion, not "write all tests" / "write all code" horizontal phases.
 6. **Implement test-first.** For each task: write the failing test/check for its acceptance criteria and confirm it fails for the right reason; implement the minimum to pass; re-run; refactor only while green. Mark the task done with `spechelix task <change> T00N`. Never mark a task done because code was written.
-7. **Prove.** Put real commands in `gates.json`, then run `spechelix prove <change> --all` (or `--gate <id>`). `prove` records exit code, duration, output digests, git state, and a workspace fingerprint. A subsequent edit to the constitution, proposal, design, delta, gates, or source code makes that evidence stale; re-run.
+7. **Prove.** Put real commands and their report contracts in `gates.json`, then run `spechelix prove <change> --all` (or `--gate <id>`). `prove` records exit code, duration, output digests, structured check counts, report hash, git state, and a workspace fingerprint. A zero exit with skipped/failed/zero checks is a failed gate. A subsequent edit to the constitution, proposal, design, delta, gates, baseline, or source code makes that evidence stale; re-run.
 8. **Independent review.** For `standard`/`deep`, a reviewer who is not the author must inspect spec compliance and code quality, run or inspect the evidence, and record:
    `spechelix review <change> --reviewer "<name>" --mode independent --verdict pass --notes "what was checked; residual risks"`
    For `deep`, also record an `--mode adversarial` pass after trying to break the change. Use `changes-requested` when fixing is needed; a reviewer's latest fresh verdict must be `pass`.
-9. **Check and trace.** `spechelix check <change>` must exit 0; `spechelix trace <change>` shows every requirement → acceptance → tasks → gate → evidence state. If the canonical spec changed since you created the change, `check`/`archive` refuse with a stale baseline: review the overlap and run `spechelix rebase <change> --reason "..."` (this is a deliberate merge-readiness action, not a rubber stamp).
-10. **Archive.** `spechelix archive <change>` runs the full gate again, atomically merges the delta into `.spechelix/specs/`, moves the change into `.spechelix/archive/<date>-<id>/`, and writes `manifest.json` with before/after hashes, evidence digest, and artifact hashes. Then run `spechelix status` and `spechelix doctor`.
+9. **Check and trace.** `spechelix check <change>` must exit 0; `spechelix trace <change>` shows every requirement → acceptance → tasks → gate → evidence state. Each change stores a baseline snapshot of its capabilities at creation. If the canonical spec changed since then, `check`/`archive` refuse with a stale baseline. Run `spechelix rebase <change> --reason "..."`: if this delta MODIFIES or REMOVES a requirement that another change altered in the meantime, rebase refuses and names the overlapping IDs. Read the current canonical text, merge it into your delta, then rerun with one explicit `--accept-overlap <REQ_ID>` per reported ID (there is no "accept all" flag). Rebase changes the fingerprint: refresh `prove` and reviews before archiving. Rebase is never a rubber stamp.
+10. **Archive.** Before archiving, hold the change lock; `spechelix archive <change>` first re-checks everything, then **re-runs every gate on the current tree** (deleting old reports first), re-evaluates, and only if the fresh runs are green merges the delta into `.spechelix/specs/`, moves the change into `.spechelix/archive/<date>-<id>/`, and writes `manifest.json` with before/after hashes, evidence digest, artifact hashes, and the archive re-verification record. If re-verification fails the archive is refused and canonical specs are unchanged. Then run `spechelix status` and `spechelix doctor`.
+11. **Locks.** `prove`, `review`, `task`, `rebase`, and `archive` take a single-writer lock `.spechelix/locks/<change>.lock`. If you see a "locked" error, wait for the other operation rather than deleting the lock; after a crash, `doctor` reports the holder and a human may remove the stale file explicitly. Do not run two mutating commands on the same change concurrently.
 
 ## Evidence and limits you must disclose
 
-- `prove` proves that the recorded command exited 0 on the fingerprinted inputs; it cannot prove that a test is well-designed or that the command covers every semantic nuance. Independent review and adversarial thinking cover that gap. Never describe a passing gate as stronger than it is.
-- Evidence and review files are local JSON with content hashes, not external notarization. A malicious actor with write access to the whole repo can rewrite them; use branch protection, code review, and CI verification (`spechelix check`) for team trust.
+- `prove` proves that the recorded command exited 0 with a green structured report (at least one executed check, no skipped/failed/errored checks) on the fingerprinted inputs. It still cannot prove that tests are well-designed or cover every semantic nuance. Independent review and adversarial thinking cover that gap. Never describe a passing gate as stronger than it is.
+- Evidence, reports, and review files are local JSON/XML with content hashes, not external notarization. A malicious actor with write access to the whole repo can rewrite them; use branch protection, code review, and CI verification/re-execution for team trust. `doctor` checks archive artifact hashes, metadata consistency, capability provenance chains, and that canonical specs still match the latest archive.
 - If a task is blocked, record why in `tasks.md` as a note and leave the checkbox open. Do not fill in evidence manually; do not use `--force` (it does not exist for gates).
 - `light` skips formal design and independent review only. It never skips tests, traceability, or archive safety.
 

@@ -1,0 +1,306 @@
+{
+  "schema_version": "1.0",
+  "artifact": "SpecHelix v0.1.0 首版独立评审与复评打分",
+  "task_id": "task-14",
+  "round": "baseline_v0.1.0",
+  "date": "2026-12-25",
+  "reviewer": "red-team (independent)",
+  "reviewed_commit": "4cb013c19c0483d81b261062305cd0898624bcd8",
+  "reviewed_short": "4cb013c",
+  "version": "0.1.0",
+  "rubric": {
+    "file": "research/evaluation/RUBRIC.md",
+    "version": "1.0",
+    "first_version_threshold_A_gte": 60,
+    "required_gates": ["G1", "G2", "G3", "G4", "G5"]
+  },
+  "scope": {
+    "tracked_tree_clean_at_review": true,
+    "note": "评审对象为 commit 4cb013c；评审期间出现的未跟踪 docs/iterations/ 不属于该 commit，未纳入。未修改 src、examples、tests、docs 或配置。",
+    "environment": {"os": "Windows", "python": "3.12.10", "git": "2.55.0.windows.5"}
+  },
+  "weights_pct": {"D1": 10, "D2": 15, "D3": 15, "D4": 10, "D5": 12, "D6": 8, "D7": 10, "D8": 20},
+  "evidence_scale": {
+    "E3": {"e": 1.00, "u": 0.15, "meaning": "红队独立复跑结果一致"},
+    "E2": {"e": 0.90, "u": 0.35, "meaning": "可核验工件，未独立复跑关键行为"},
+    "E1": {"e": 0.75, "u": 0.60, "meaning": "作者自述/设计论证"},
+    "E0": {"e": 0.50, "u": 1.00, "meaning": "无据或矛盾"}
+  },
+  "formulas": {
+    "R": "20 * sum((weight_pct/100) * s)",
+    "A": "20 * sum((weight_pct/100) * s * e)",
+    "U": "20 * sum((weight_pct/100) * u)"
+  },
+  "dimensions": {
+    "D1": {
+      "name": "意图与变更清晰度", "weight_pct": 10, "s": 4.0, "e": 0.90, "u": 0.35, "evidence_level": "E2",
+      "weighted_raw_points": 8.0, "weighted_adjusted_points": 7.2,
+      "evidence": "README/usage/architecture/ADR 清楚；五案与被否方案有记录；LedgerLite 真实变更前/后工件和证据位置可读；红队作为陌生读者可复述。",
+      "gaps": ["无真实用户理解/盲测", "README L13 与 limitations L52 提前把三轮迭代写成现状"]
+    },
+    "D2": {
+      "name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3.5, "e": 1.00, "u": 0.15, "evidence_level": "E3",
+      "weighted_raw_points": 10.5, "weighted_adjusted_points": 10.5,
+      "evidence": "独立构造的 change 调 trace 得 FR-001→AC-001.1→gate tests passed、review fresh、issues=0（P11）；稳定 FR/AC、tasks 引用、gates→AC、覆盖表、跨能力 ID 唯一、archive manifest 实跑通过。",
+      "gaps": ["无按 AC/evidence 的反向 CLI 查询，只能读 JSON/文件", "归档后 trace 只读文件，无统一命令", "未检孤儿 evidence"]
+    },
+    "D3": {
+      "name": "独立验证强度", "weight_pct": 15, "s": 3.5, "e": 1.00, "u": 0.15, "evidence_level": "E3",
+      "weighted_raw_points": 10.5, "weighted_adjusted_points": 10.5,
+      "evidence": "P1 失败门 gate-failed+archive 被拒；P3 改源码后 evidence/review stale、重跑重审才 verified；P4 运行中改工作区失败；CLI 自审拒收；真实 LedgerLite changes-requested 拦截；全部独立复跑。",
+      "gaps": ["全 skip 的 unittest 门禁 exit 0 → prove passed → verified → archive 成功（B1，G2 失败）", "archive 不重跑门禁（B3）", "手写 review 大小写变体绕自审（I1）", "本地证据/评审可手改重算；无 RED/变异探针"]
+    },
+    "D4": {
+      "name": "开发者体验与认知负担", "weight_pct": 10, "s": 3.0, "e": 0.90, "u": 0.35, "evidence_level": "E2",
+      "weighted_raw_points": 6.0, "weighted_adjusted_points": 5.4,
+      "evidence": "12 条命令均有 --json/help；next 与 hint 可操作；三轨共享底座；CLI 实跑、wheel smoke 正常。",
+      "gaps": ["无外部用户盲测/命令数/耗时数据", "light 仍需 proposal/delta/tasks/gates + prove/task/archive", "概念/文档量偏大"]
+    },
+    "D5": {
+      "name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 3.0, "e": 1.00, "u": 0.15, "evidence_level": "E3",
+      "weighted_raw_points": 7.2, "weighted_adjusted_points": 7.2,
+      "evidence": "创建记基线；并发规范变更→baseline-stale→显式 rebase；delta 冲突拒绝；P5 注入写 manifest 失败后规范与目录回滚、重试成功；archive artifact 篡改可检（P6）。",
+      "gaps": ["P10 同变更并发 set_task 丢 37–39/40 个勾选并大量 PermissionError（B2，G4 失败）", "崩溃窗口无 WAL/自动 repair", "无需求语义 revert", "未在隐式不变量真实遗留大仓演练", "doctor 不检 manifest 元数据或规范相对 archive 漂移（I2）"]
+    },
+    "D6": {
+      "name": "可扩展性与工具中立", "weight_pct": 8, "s": 2.5, "e": 0.90, "u": 0.35, "evidence_level": "E2",
+      "weighted_raw_points": 4.0, "weighted_adjusted_points": 3.6,
+      "evidence": "AST 扫描仅标准库；socket 阻断下完整 standard 流程通过（P12）；开放 Markdown/JSON；skill + 多宿主薄适配；不绑模型/IDE。",
+      "gaps": ["无上游导入/导出器", "无正式扩展 SDK/插件边界，扩展需改内核", "跨执行者/跨 OS 未实测"]
+    },
+    "D7": {
+      "name": "可维护性与治理", "weight_pct": 10, "s": 3.0, "e": 0.90, "u": 0.35, "evidence_level": "E2",
+      "weighted_raw_points": 6.0, "weighted_adjusted_points": 5.4,
+      "evidence": "75 tests/86.71%/ruff/build 在 TEMP 隔离后复现；CI 配置覆盖 Windows/Ubuntu×3.11–3.13（未远端运行）；ADR、schema_version、doctor、确定性哈希、单状态机；模块结构清晰。",
+      "gaps": ["无 schema 迁移器/弃用演练", "无进程锁/崩溃日志", "无真实升级/损坏演练", "测试 hermeticity 不足（I4）"]
+    },
+    "D8": {
+      "name": "落地证据与演进性", "weight_pct": 20, "s": 4.0, "e": 1.00, "u": 0.15, "evidence_level": "E3",
+      "weighted_raw_points": 16.0, "weighted_adjusted_points": 16.0,
+      "evidence": "独立复跑：clean build 生成 wheel/sdist；fresh venv 安装 wheel 后 version/init/new/doctor 成功；LedgerLite 13 tests、doctor OK、4 archives；75 测试（隔离 TEMP）与 ruff 通过；真实 LedgerLite deep 评审 changes-requested→修复→pass 拦截；P8 两相同工作区指纹相同。",
+      "gaps": ["尚无三轮迭代（anchor 5 未达）", "无外部用户/团队采用与第三方对照", "仅 Windows+Python 3.12 实测", "首版默认环境 pytest 首跑 3 failed（I4）", "残余阻断缺陷使可验收不成立"]
+    }
+  },
+  "raw_design_score_R": 68.2,
+  "evidence_discounted_score_A": 65.8,
+  "evidence_discounted_score_A_exact": 65.80,
+  "uncertainty_U": 4.52,
+  "uncertainty_U_reported": 4.5,
+  "interval_exact": [61.28, 70.32],
+  "interval_reported": [61.3, 70.3],
+  "meets_A_gte_60": true,
+  "gates": {
+    "G1": {
+      "status": "pass",
+      "evidence": ".spechelix 单一工作区；规范/变更/证据/评审/归档都在仓库内；phase 由 evaluate 派生；独立全流程与 trace P11 证实。",
+      "caveats": ["作者/Agent 手改文件仍可能绕流程（本地信任边界，limitations 已披露）"]
+    },
+    "G2": {
+      "status": "fail",
+      "evidence": "正面：非 LLM 门、证据绑指纹、失败/超时/运行中变更阻断、非作者评审、自审拒收与 stale 均独立复跑成功（P1/P3/P4）。",
+      "fail_reasons": [
+        "P9：全 skip 的 unittest 门禁 exit 0 → prove passed=true → 非作者 review 后 check.verified=true → archive 成功；框架无 skip/未验状态（B1）",
+        "archive 不重跑门禁；P7 counter 证明（B3）",
+        "手写 author 小写变体 review 能通过非作者校验（I1）；本地证据/评审可手改重算"
+      ]
+    },
+    "G3": {
+      "status": "pass",
+      "evidence": "运行时 dependencies=[]；AST 绝对导入全为标准库；socket 阻断下完整 standard 流程 verify+archive+doctor 成功；开放 Markdown/JSON；无模型/API key 要求。",
+      "caveats": ["未做 OS 防火墙级断网", "不把本地证据称为抗恶意公证"]
+    },
+    "G4": {
+      "status": "fail",
+      "evidence": "正面：基线哈希→baseline-stale→显式 rebase；delta 冲突拒绝；P5 受控异常归档回滚、重试成功。",
+      "fail_reasons": [
+        "P10：40 线程并发 set_task 4 次试验实际完成 1/1/3/1 个（丢失 37–39/40），每次 27–32 线程 PermissionError；set_task 无锁读-改-写（B2）",
+        "docs/limitations L14 与 architecture L196 自认同变更并发写可能后写覆盖",
+        "归档两次 os.replace 间强杀无 WAL/自动修复（limitations L15）"
+      ]
+    },
+    "G5": {
+      "status": "pass",
+      "evidence": "无把未验证说成已验证、无伪造测试/证据、无自封世界级/行业第一；limitations 明示不能证明什么、无外部采用；MIT 与 NOTICE 诚实，不冒充官方。",
+      "caveats": ["README L13/limitations L52 把三轮迭代写成现状（M1）", "README doctor 完整性表述偏宽（I2）", "architecture L144 自审大小写不敏感与读路径不一致（I1）"]
+    }
+  },
+  "gates_all_pass": false,
+  "gates_passed": ["G1", "G3", "G5"],
+  "gates_failed": ["G2", "G4"],
+  "verdict": "not_accepted",
+  "verdict_zh": "未通过首版验收",
+  "verdict_reasons": [
+    "A=65.80 达到 A>=60 数值线，但预注册 RUBRIC §5.4 要求 G1-G5 全部复跑通过；G2、G4 未通过。",
+    "硬门槛优先于总分：G2 skip 未分列、G4 并发写丢更新；均与总分无关地阻断验收。",
+    "H1-H5 均只判部分成立；尚无三轮迭代与外部采用。"
+  ],
+  "hypotheses": {
+    "H1": {
+      "verdict": "partially_supported",
+      "supports": ["P1 失败门拦截并拒 archive", "P3 改源码后证据/评审 stale、重跑重审才 verified", "P4 运行中改工作区使 proof 失败", "CLI 自审拒收；LedgerLite 真实 changes-requested 拦截"],
+      "against": ["P9 全 skip 门禁 verified+archive", "P7 archive 不重跑", "P2 手写小写自审通过", "本地证据可手改重算"]
+    },
+    "H2": {
+      "verdict": "partially_supported",
+      "supports": ["P3/P4 源码/规格/提案/设计/门禁变化使证据 stale，运行中变化失败", "任务勾选与 evidence 不误伤", "P8 两相同工作区指纹一致", "小示例耗时毫秒级"],
+      "against": ["Git 忽略规则会漏掉被父仓库忽略的源文件（I4 根因）", "未做大仓/多语言/二进制/增量缓存成本基准", "review 不随 task 勾选失效（设计选择，需评审覆盖）"]
+    },
+    "H3": {
+      "verdict": "partially_supported",
+      "supports": ["基线哈希、并发规范 stale→rebase、delta 冲突拒绝", "P5 注入失败回滚并重试成功", "P6 archive artifact 篡改检出", "LedgerLite Brownfield 4 变更归档"],
+      "against": ["P10 同变更并发写丢更新/PermissionError（B2）", "无 WAL/自动 repair，崩溃窗口可能半完成", "I2 manifest 元数据/规范漂移不检", "未做多进程/NFS/断电/隐式不变量大仓"]
+    },
+    "H4": {
+      "verdict": "partially_supported",
+      "supports": ["三轨端到端测试与 ledgerlite 归档", "light 无 design/正式评审", "next/错误 hint 可操作", "LedgerLite deep 经历 independent+adversarial changes-requested→修复→pass"],
+      "against": ["无外部新用户盲测/命令数/耗时", "light 仍需 4 个工件+prove/task/archive", "12 命令/三轨概念学习成本；未测团队评审等待"]
+    },
+    "H5": {
+      "verdict": "partially_supported",
+      "supports": ["75 tests/86.71%（TEMP 隔离）、ruff、clean build、wheel 新 venv 安装 smoke、离线 socket 阻断流程、示例 doctor/status/13 tests 均复现", "limitations 明确非世界级与不能证明项", "无伪造/自封第一"],
+      "against": ["默认环境 pytest 首跑 3 failed（I4）", "三轮迭代被提前写入 README/limitations（M1）", "doctor 完整性表述过宽（I2）", "仅 Windows+3.12 实测；A>=60 但 G2/G4 未过"]
+    }
+  },
+  "defects": [
+    {
+      "id": "B1", "severity": "blocking", "gate": "G2",
+      "title": "全部测试被跳过的门禁仍 passed、verified 并 archive 成功",
+      "evidence": ["src/spechelix/service.py L491-L514 只按 returncode==0 且未超时/未变更判 passed", "src/spechelix/evaluation.py L746-L748 不解析 skip；无 skipped/unverified gate 状态", "P9 实测"],
+      "repro": "自写 light/standard 工作区：gate.py 用 unittest.TestCase，唯一测试 @unittest.skip(...) exit 0 且 stderr 'OK (skipped=1)'；prove -> passed=true exit=0；非作者 review pass -> check.verified=true, errors=[]；archive 成功（standard 流程；若 deep 走同样路径但需两评审）。",
+      "impact": "零测试执行的变更可被验证并归档；违反 G2 的跳过/未验分开，H1 不完整。",
+      "fix": "为 gate 定义结构化、可机器判定 skipped/未执行的结果契约（如 JUnit XML/JSON 或声明 parser）；skip 或未运行任何测试不得 passed；补全 skip/部分 skip 负例并在 check/archive 阻断。"
+    },
+    {
+      "id": "B2", "severity": "blocking", "gate": "G4",
+      "title": "同一变更并发写 tasks/gates 丢更新并大量 PermissionError",
+      "evidence": ["src/spechelix/service.py L296-L305 set_task 无锁读-改-写", "docs/limitations.md L14、docs/architecture.md L196 自认可能后写覆盖", "P10 实测 4 次试验"],
+      "repro": "light 工作区 tasks.md 含 T001-T040；40 线程各自 SpecHelix.load(root).set_task('chg','Txxx',done=True)，无 monkeypatch。4 次实际勾选 1、1、3、1/40（丢失 37-39），每次 27-32 线程 PermissionError [WinError 5]。",
+      "impact": "并发写同一变更静默丢更新/报错，违反 G4；多 Agent 场景直接失真。",
+      "fix": "按 change 加 OS 排他锁/CAS 版本检查覆盖 tasks/gates 等读-改-写；冲突显式非零错误+hint；archive 与写互斥；设计崩溃窗口恢复（journal 或 doctor 明确半完成）；补多线程/多进程并发测试。"
+    },
+    {
+      "id": "B3", "severity": "blocking", "gate": "G2 / H1",
+      "title": "archive 不重跑门禁，只相信已通过的历史证据（已知缺口）",
+      "evidence": ["src/spechelix/service.py L579-L586 archive 只 evaluate_change/检查 can_archive，不执行 gate", "docs/limitations.md L23 与 ADR-0001 L46 自认已知高风险缺口", "P7 实测"],
+      "repro": "门禁每次把仓库外计数器 +1，第 2 次起 exit 1；prove 首次通过（counter=1）、review pass 后 archive 成功且 counter 仍=1；手工再跑同一门禁 exit 1。",
+      "impact": "flaky/时间相关/本地改写的旧证据可直接归档；独立门不能保证归档时当前树可复现通过。",
+      "fix": "archive 持锁重算当前指纹并在当前树重跑全部 gates；任一失败或运行中变化则拒绝且规范字节不变；针对“prove 通过后命令实退 1”的伪证/时间相关门禁做负例。"
+    },
+    {
+      "id": "I1", "severity": "important", "gate": "G2 / G5",
+      "title": "读路径按精确字符串判自审；手写小写变体 review 被当独立评审",
+      "evidence": ["src/spechelix/service.py L325 写入时 casefold 拒绝同名（CLI 正确）", "src/spechelix/evaluation.py L529/L541 仅精确 ==/!= 比较", "docs/architecture.md L144 声称大小写不敏感被拒", "P2 实测"],
+      "repro": "作者 Alice；手写当前指纹的合法 review JSON，reviewer='Alice' -> check 报 self-review-not-allowed、verified=false；把 reviewer 改为 'alice' -> check.verified=true、errors=[]。CLI record_review 对 Alice/alice/' Alice ' 均拒绝（exit 2）。",
+      "impact": "半诚实作者手改文件可绕过非作者评审；文档与读路径不一致。",
+      "fix": "evaluation 读路径统一 trim+casefold 同时用于自审检出与非作者资格；补手写大小写/空白变体测试；文档明示本地手改威胁边界。"
+    },
+    {
+      "id": "I2", "severity": "important", "gate": "G5 / 审计",
+      "title": "doctor 只校验归档 artifacts；manifest 元数据与规范相对 archive 的漂移不检",
+      "evidence": ["src/spechelix/service.py L819-L835 只比较 artifacts 哈希，manifest.json 被排除；L762-L776 只校验 canonical 语法/ID", "README L37/L91 笼统称 doctor 检测归档篡改/缺失；limitations L40 实际限定 artifact", "P6 实测"],
+      "repro": "archive 后把归档 manifest.json 的 title 改 'Tampered title'、specs_after 改全零哈希、policy_version=999（合法 JSON）-> doctor ok=true, errors=[]；恢复后把规范主文件追加一个语法合法的新 requirement -> doctor ok=true, errors=[]。归档 proposal.md 改一字节则 doctor ok=false（artifact 哈希有效）。",
+      "impact": "审计清单元数据与规范主文件相对归档的静默漂移不可发现；README 宣称过宽。",
+      "fix": "要么给 manifest 元数据/前后哈希建立可验证锚并让 doctor 校验归档→规范的一致性（考虑后续合法归档链），要么把 README/usage 宣称精确限定为 artifact 内容哈希并明示不覆盖 manifest 元数据/规范漂移。"
+    },
+    {
+      "id": "I3", "severity": "important", "gate": "H2 / D4",
+      "title": "Windows 下 timeout 不及时，子进程树未被及时终止",
+      "evidence": ["src/spechelix/service.py L491-L507 subprocess.run(shell=True, timeout=timeout)", "docs/limitations.md L38 只称终止子进程树可能不完整", "P4b 实测"],
+      "repro": "gate.py 为 time.sleep(8)；svc.prove('chg', timeout=1) 实测 elapsed≈11.2s，结果 timed_out=true、exit=null、passed=false；子 Python 未在 1s 被杀（管道等待至自然结束）。",
+      "impact": "超时门禁仍长时间占用资源；测试套件被拖慢；timeout 语义不可靠。",
+      "fix": "Windows 用 Job Object/进程组终止子进程树（POSIX start_new_session+killpg）并设硬截止；记录实际 elapsed；文档/test 覆盖超时返回时延。"
+    },
+    {
+      "id": "I4", "severity": "important", "gate": "H2 / H5 / 可复现性",
+      "title": "测试套件不 hermetic：默认环境 pytest 临时目录落入父 Git 忽略目录时 3 项失败",
+      "evidence": ["本评审环境 TEMP/TMP 不可写，tempfile.gettempdir() 回退到 D:/d盘；pytest 临时工作区落入 D:/d盘/spechelix/pytest-of-13693", "仓库 .gitignore 的 pytest-of-*/ 忽略该目录；fingerprint.py L103-L117 git ls-files --cached --others --exclude-standard 看不到文件", "tests/conftest.py 的 tmp_path 未隔离外层 git"],
+      "repro": "仓库根直接运行 `python -m pytest --cov=spechelix --cov-report=term-missing -q`（默认环境）：exit 1、3 failed、coverage 85.71%；把 TEMP=TMP=D:/d盘/rt-tmp（仓库外可写目录）后同一命令：exit 0、75 通过、86.71%。失败为 test_artifacts 指纹测试与 test_proof_and_archive 两个 stale/mutation 测试。",
+      "impact": "baseline-evidence 的 75 passed/86.71% 仅在 TEMP 隔离条件下复现；CI 若临时目录落入被忽略的父仓库会误失败；文档中的复现命令不可靠。",
+      "fix": "测试强制 --basetemp 到仓库外或隔离临时 git 环境（独立 git init/禁用 git 探测）；加父仓库忽略目录回归；README/实测记录写清运行条件；产品文档说明父仓库忽略规则对指纹的影响。"
+    },
+    {
+      "id": "M1", "severity": "minor", "gate": "G5",
+      "title": "README/limitations 提前声称三轮迭代过程已完成；README 留有占位文本",
+      "evidence": ["README.md L13 '有严格测试与三轮迭代过程'", "docs/limitations.md L52 '首版及三轮改进过程'", "README.md L123 证据列 '（待填/见文件）'；该 commit 无迭代记录"],
+      "repro": "阅读 README.md L13、L117-L127 与 docs/limitations.md L52；git show 4cb013c:docs/iterations 不存在。",
+      "impact": "文档把未来/计划写成现状，削弱 G5 的诚实性；非世界级自封。",
+      "fix": "迭代前改为“将完成/进行中”，完成后补实际记录再改回；清理占位文本。"
+    }
+  ],
+  "iteration1_priorities": [
+    {
+      "rank": 1,
+      "title": "让 G2 的 skip/未验语义真正阻断（B1）并让 archive 重跑门禁（B3）",
+      "addresses": ["B1", "B3"],
+      "acceptance": "全 skip 或未运行的测试门禁不得 passed；check 必须标 skipped/unverified；archive 持锁在当前树重跑 gates，任一失败/运行中变化即拒且规范字节不变；P9 与 P7 两个复现脚本改为 verified=false/archive 被拒，红队可独立复跑。"
+    },
+    {
+      "rank": 2,
+      "title": "关闭 G4 的同变更并发写与崩溃恢复缺口（B2）",
+      "addresses": ["B2"],
+      "acceptance": "tasks/gates 等读-改-写有 per-change 锁或 CAS 冲突检测；并发写不再丢更新或抛未处理 PermissionError；archive 与写操作互斥；崩溃窗口可被检测/恢复；多线程/多进程负例通过。"
+    },
+    {
+      "rank": 3,
+      "title": "读路径统一评审人身份归一化（I1）",
+      "addresses": ["I1"],
+      "acceptance": "手写 reviewer='alice'/' Alice '（作者 Alice）与 CLI 一样被拒，check.verified=false、报 self-review-not-allowed；补回归测试并修正文档。"
+    },
+    {
+      "rank": 4,
+      "title": "收敛审计/完整性宣称（I2）并修正超前文案（M1）",
+      "addresses": ["I2", "M1"],
+      "acceptance": "要么 doctor 校验 manifest 元数据与规范→归档一致性，要么 README/usage 精确限定为 artifact 内容哈希；删除“三轮迭代过程/待填”超前文案；宣称与可观察行为一致。"
+    },
+    {
+      "rank": 5,
+      "title": "修复超时子进程树终止（I3）与测试 hermeticity（I4）",
+      "addresses": ["I3", "I4"],
+      "acceptance": "timeout=1 + sleep(8) 约 1s 内返回且 timed_out=true/失败证据完整；测试在仓库根默认 TEMP 下也稳定 75 通过/86.71%（或明确强制 --basetemp 的脚本）/父仓库忽略目录回归通过。"
+    }
+  ],
+  "commands": {
+    "pytest_default_env": {"cwd": "D:/d盘/spechelix", "exit_code": 1, "result": "3 failed; coverage 85.71%", "failed": ["tests/test_artifacts.py::test_fingerprint_changes_with_inputs_and_ignores_spechelix_and_task_boxes", "tests/test_proof_and_archive.py::test_proof_becomes_stale_after_artifacts_or_source_change", "tests/test_proof_and_archive.py::test_proof_fails_when_gate_mutates_workspace_and_when_it_times_out"]},
+    "pytest_temp_outside_repo": {"cwd": "D:/d盘/spechelix", "env": "TEMP=TMP=D:/d盘/rt-tmp", "exit_code": 0, "result": "75 passed; coverage 86.71%; collected counts 9+12+8+17+16+13"},
+    "ruff": {"command": "ruff check src tests", "exit_code": 0, "result": "All checks passed!"},
+    "build_clean_commit": {"command": "git archive HEAD -> clean dir; python -m build --outdir tmp", "exit_code": 0, "artifacts": [{"name": "spechelix-0.1.0-py3-none-any.whl", "bytes": 59656, "sha256_prefix": "610212B9DC716BB5"}, {"name": "spechelix-0.1.0.tar.gz", "bytes": 78296, "sha256_prefix": "B8EF5EBBAE8CA831"}]},
+    "wheel_smoke": {"exit_codes": {"pip_install": 0, "version": 0, "init": 0, "doctor": 0}, "version": "SpecHelix 0.1.0", "init_adapters": ["claude", "codex", "cursor", "generic"], "new_created": true, "doctor": {"ok": true, "active_changes": 1, "archived_changes": 0}},
+    "example_ledgerlite": {"unittest": "exit 0; Ran 13 tests; OK", "doctor": {"ok": true, "active_changes": 0, "archived_changes": 4, "errors": [], "warnings": []}, "status": "1 capability, active 0, archived 4"},
+    "ast_import_scan": {"result": "all absolute imports are stdlib; no non-stdlib imports", "modules_scanned": 13},
+    "offline_socket_blocked_smoke": {"result": "init->new->prove->check->review->archive->doctor all succeeded with socket.connect/create_connection blocked", "scope": "Python socket-level, not OS firewall/network namespace"},
+    "trace_sample": {"result": "FR-001 -> AC-001.1 -> gate tests passed; review Bob fresh pass; issues=0; change verified=true"},
+    "fingerprint_determinism": {"result": "two fresh identical repos: equal digest/code_digest/file_count, both verified"}
+  },
+  "independent_probes": [
+    {"id": "P1", "name": "failed gate", "result": "pass", "observed": "prove passed=false exit=3; check gate failed + gate-failed; archive exit 1; canonical not created"},
+    {"id": "P2", "name": "self-review variant", "result": "defect I1", "observed": "CLI rejects Alice/alice/' Alice ' (exit 2); manual reviewer=Alice rejected self-review-not-allowed; manual reviewer=alice -> verified=true errors=[]"},
+    {"id": "P3", "name": "source change after proof", "result": "pass", "observed": "verified true->false; evidence-stale + review-required; archive refused; reprove + new review -> verified=true"},
+    {"id": "P4", "name": "workspace mutation during gate", "result": "pass", "observed": "exit 0 but fingerprint_changed=true, passed=false; check gate stale; archive refused"},
+    {"id": "P4b", "name": "timeout gate", "result": "defect I3", "observed": "sleep(8) with timeout=1: elapsed≈11.2s; timed_out=true; exit=null; passed=false"},
+    {"id": "P5", "name": "archive rollback on injected write failure", "result": "pass", "observed": "OSError on manifest.json -> Archive failed and was rolled back; canonical removed; active change restored; archive dir empty; retry succeeded; doctor ok"},
+    {"id": "P6", "name": "doctor tamper checks", "result": "partial; defect I2", "observed": "archived proposal changed -> doctor ok=false integrity; manifest metadata tamper -> doctor ok=true; valid canonical spec edit after archive -> doctor ok=true"},
+    {"id": "P7", "name": "archive does not rerun gate", "result": "defect B3", "observed": "counter after prove=1; after archive still 1; manual second gate run exit 1"},
+    {"id": "P8", "name": "fingerprint determinism", "result": "pass", "observed": "two identical repos equal digest and code_digest; both verified"},
+    {"id": "P9", "name": "all-skipped gate", "result": "blocking B1", "observed": "gate exits 0 with OK (skipped=1); prove passed=true; review pass; verified=true; archive succeeded"},
+    {"id": "P10", "name": "concurrent set_task", "result": "blocking B2", "observed": "40 threads x 4 trials: done 1,1,3,1 of 40; 27-32 PermissionError per trial"},
+    {"id": "P11", "name": "trace sample", "result": "pass", "observed": "FR-001 -> AC-001.1 -> gate tests passed; review Bob fresh pass; issues=0; change verified=true"},
+    {"id": "P12", "name": "offline whole-flow smoke", "result": "pass", "observed": "socket-blocked standard lifecycle verify+archive+doctor all succeeded"}
+  ],
+  "claim_audit": [
+    {"claim": "可运行、可审计、有严格测试与三轮迭代过程", "source": "README.md L13; docs/limitations.md L52", "verdict": "premature_false_as_current", "note": "可运行/可审计/测试可复现；该 commit 尚无三轮迭代记录；README L123 仍有待填占位；改未来/进行中表述"},
+    {"claim": "75 项通过、覆盖率 86.71%、ruff 通过", "source": "README.md L148; baseline-evidence.md", "verdict": "reproducible_with_condition", "note": "TEMP 指向仓库外可写目录时复现；默认环境首跑 3 failed/85.71%（I4）"},
+    {"claim": "archive 写入审计；doctor 检测归档被篡改/缺失", "source": "README.md L37/L91", "verdict": "overbroad", "note": "只覆盖 artifacts 哈希；manifest 元数据与规范相对 archive 漂移不检（I2）"},
+    {"claim": "自审被拒，评审人同名大小写不敏感被拒", "source": "docs/architecture.md L144", "verdict": "write_path_true_read_path_false", "note": "CLI 写入 true；手写小写变体 review 读路径通过（I1）"},
+    {"claim": "运行时零第三方依赖、离线可用、无遥测", "source": "README.md L5", "verdict": "supported_static_and_smoke", "note": "AST 仅标准库；socket 阻断完整流程通过；未做 OS 防火墙级断网"},
+    {"claim": "不是已验收通过/不是世界级；A<45；需外部采用与对照", "source": "README.md L13/L128; docs/limitations.md §4; ADR-0001", "verdict": "honest", "note": "与五案评分/ADR/边界一致；未发现伪造测试或自封行业第一"},
+    {"claim": "v0.1 不做 archive 重跑、RED/变异、并发锁/断电恢复、上游导入器", "source": "docs/limitations.md; CHANGELOG.md; ADR-0001", "verdict": "honest_but_gate_still_fails", "note": "实际实现与披露一致；披露不等于 G2/G4 满足"}
+  ],
+  "unverified": [
+    "Linux/macOS 与 Python 3.11/3.13 未运行；CI 配置存在但未触发远端 Actions",
+    "OS 防火墙/网络命名空间级断网未测；仅 AST 静态扫描 + Python socket 阻断 smoke",
+    "大型/多语言仓库性能、超大输出、fuzz 未测",
+    "真实多进程/NFS/断电压力未测；P10 为同进程多线程真实竞争",
+    "无外部用户/团队采用、无第三方安全审计、无跨组织对照",
+    "无实际三轮迭代记录（尚未发生）；docs/iterations/ 未跟踪文件不属于 commit 4cb013c"
+  ]
+}
