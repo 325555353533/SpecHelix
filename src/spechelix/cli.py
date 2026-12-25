@@ -279,6 +279,18 @@ def _print_evidence_tail(root: Path, evidence_path: str, *, max_lines: int = 10)
         print(f"    | {line}")
 
 
+def _parse_finding_specs(raw_specs: list[str] | None) -> list[dict[str, str]]:
+    parsed: list[dict[str, str]] = []
+    for raw in raw_specs or []:
+        parts = raw.split(":", 2)
+        if len(parts) != 3:
+            raise HelixError(
+                "--finding must be ID:SEVERITY:SUMMARY, for example F1:blocker:AC-001.1 is not verified."
+            )
+        parsed.append({"id": parts[0], "severity": parts[1], "summary": parts[2]})
+    return parsed
+
+
 def _cmd_review(args: argparse.Namespace) -> int:
     service = _load(args)
     result = service.record_review(
@@ -287,6 +299,8 @@ def _cmd_review(args: argparse.Namespace) -> int:
         mode=args.mode,
         verdict=args.verdict,
         notes=args.notes,
+        findings=_parse_finding_specs(args.finding),
+        resolves=args.resolve,
     )
     if args.json:
         _emit_json(result)
@@ -297,6 +311,18 @@ def _cmd_review(args: argparse.Namespace) -> int:
     )
     print(f"  fingerprint: {result['fingerprint'][:16]}")
     print(f"  evidence: {result['evidence_path']}")
+    for finding in result.get("findings") or []:
+        print(
+            f"  raised {finding['id']} [{finding['severity']}]: {finding['summary']}"
+        )
+    if result.get("resolves"):
+        print("  resolved finding(s): " + ", ".join(result["resolves"]))
+    if result.get("open_blocking_findings"):
+        print(
+            "  open blocking finding(s) remain: "
+            + ", ".join(result["open_blocking_findings"])
+            + " (only the original reviewer can resolve them after rework and fresh proof)"
+        )
     print(f"Next: spechelix check {args.change_id}")
     return 0
 
@@ -362,6 +388,18 @@ def _cmd_trace(args: argparse.Namespace) -> int:
             print(
                 f"  {review['mode']}: {review['verdict']} by {review['reviewer']} "
                 f"({state}, {review['recorded_at']})"
+            )
+    if trace.get("findings"):
+        print("\nFindings:")
+        for finding in trace["findings"]:
+            resolution = (
+                f"resolved by {finding['resolved_by']} at {finding['resolved_at']}"
+                if finding["status"] == "resolved"
+                else "OPEN" + (" (blocking)" if finding.get("blocking") else " (non-blocking)")
+            )
+            print(
+                f"  {finding['id']} [{finding['severity']}] {resolution} - "
+                f"{finding['summary']} (raised by {finding['raised_by']})"
             )
     print(f"\nIssues: {len(trace['issues'])}")
     return 0
@@ -456,6 +494,19 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
+def _cmd_retrack(args: argparse.Namespace) -> int:
+    service = _load(args)
+    report = service.retrack_change(args.change_id, track=args.track, reason=args.reason)
+    if args.json:
+        _emit_json(report.to_dict())
+        return 0
+    print(f"Retracked {report.id} to [{report.track}]; phase={report.phase}")
+    if report.next_steps:
+        print("Next:")
+        _print_steps(report.next_steps, limit=6)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="spechelix",
@@ -515,6 +566,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=("independent", "adversarial"), required=True, help="Review strength required by the track.")
     p.add_argument("--verdict", choices=("pass", "changes-requested"), required=True, help="Reviewer verdict.")
     p.add_argument("--notes", required=True, help="What was checked, findings, and residual risks.")
+    p.add_argument("--finding", action="append", metavar="ID:SEVERITY:SUMMARY", help="Raise a structured finding, e.g. F1:blocker:AC-001.1 is not verified. Repeatable; severity is blocker, major, or minor.")
+    p.add_argument("--resolve", action="append", metavar="ID", help="Resolve an existing finding by its original reviewer, after rework and fresh proof. Repeatable.")
     p.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     p.set_defaults(func=_cmd_review)
 
@@ -541,6 +594,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--accept-overlap", action="append", metavar="REQ_ID", help="Explicitly accept a reviewed requirement overlap (repeat for each reported id). Required when another change modified a requirement this delta also edits/removes.")
     p.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     p.set_defaults(func=_cmd_rebase)
+
+    p = sub.add_parser("retrack", help="Raise a change's track (light -> standard -> deep); tracks can never be lowered.")
+    p.add_argument("change_id", help="Active change id.")
+    p.add_argument("--track", choices=TRACKS, required=True, help="Target track; must be higher than the current track.")
+    p.add_argument("--reason", required=True, help="Why the stronger track is required (at most 500 characters).")
+    p.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+    p.set_defaults(func=_cmd_retrack)
 
     p = sub.add_parser("doctor", help="Check workspace, canonical specs, archive integrity, and adapters.")
     p.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")

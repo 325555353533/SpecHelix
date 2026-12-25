@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spechelix"
-version = "0.2.0"
+version = "0.3.0"
 description = "SpecHelix — a repo-native, evidence-gated SDD control plane uniting intent, specification change flow, and independent proof."
 readme = "README.md"
 requires-python = ">=3.11"

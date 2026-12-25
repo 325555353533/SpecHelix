@@ -107,14 +107,14 @@ The system MUST reject session tokens after their expiry time.
 
 `command` 是在仓库根通过 shell 执行的受信任项目命令（类似 `make test`）。**gates schema 1（仅退出码）已被拒绝**：每个门都必须声明结构化报告，支持两种格式：
 
-- `junit-xml`：标准 JUnit XML 报告（pytest 用 `--junitxml=...` 生成；其他测试运行器使用等价 XML）。每个 `<testcase>` 计为 passed/failed/errored/skipped；0 个用例、有 skip/failure/error 都不算绿色。`spechelix` 不内置测试运行器，只解析报告，因此可用任意语言/框架。
+- `junit-xml`：标准 JUnit XML 报告（pytest 用 `--junitxml=...` 生成；其他测试运行器使用等价 XML）。根必须是 `<testsuite>` 或 `<testsuites>`（后者只直接包含 `<testsuite>`）；每个 `<testsuite>` 必须带 `tests`、`failures`、`errors` 汇总属性（建议也带 `skipped`），且这些汇总必须与实际直接子 `<testcase>` 的分类计数一致。只统计 `<testsuite>` 的直接 `<testcase>` 子节点；`properties`/`system-out`/`system-err` 可忽略，嵌套的测试容器/未知元素会被拒绝。0 个用例、有 skip/failure/error 都不算绿色。`spechelix` 不内置测试运行器，只解析报告，因此可用任意语言/框架。
 - `spechelix-json`：由你自己的检查脚本写入的小型 JSON 计数信封：
   ```json
   {"schema_version": 1, "tests_run": 13, "tests_passed": 13, "tests_failed": 0, "tests_errors": 0, "tests_skipped": 0}
   ```
   所有计数必须是非负整数，且 `tests_run = tests_passed + tests_failed + tests_errors + tests_skipped`。单个非测试检查（如 lint 包装）可记作 `tests_run=1` 的一个 check，但**不要把多测试套件整体包装成一个 check**，否则 skip 会被掩盖；这类套件应输出真实计数或 JUnit XML。
 
-`prove` 运行前会删除旧报告；运行后若报告缺失、XML/JSON 无效、计数不一致、run=0、skip/failed/errors 非零，即使命令 exit 0 且工作区指纹未变，该门也失败并写失败证据。报告哈希写入证据，`check` 会核对报告文件未被改动。
+`prove` 运行前会删除旧报告；运行后若报告缺失、XML 结构/汇总不一致、JSON 无效、计数不一致、run=0、skip/failed/errors 非零，即使命令 exit 0 且工作区指纹未变，该门也失败并写失败证据。报告哈希写入证据；`check` 会核对报告哈希、**重新解析报告**并与证据中记录的计数比对（只改 evidence 的 `passed`/`result` 会被判 `invalid-evidence`）。
 
 **从 v0.1 升级**：旧 `gates.json`（schema 1，无 `report`）会被 `check`/`prove` 拒绝；为每个门添加 `report`（推荐 pytest JUnit XML；其他脚本写 `spechelix-json`）并把 `schema_version` 改为 2。旧归档仍可读；活跃变更需改 gates 后重新 `prove` 与评审（指纹会变化）。v0.2 没有自动迁移器。
 
@@ -126,7 +126,12 @@ The system MUST reject session tokens after their expiry time.
 | 常规功能或行为变更 | `standard` | 备选方案 + design + 一位非作者 fresh independent pass |
 | 认证/支付/隐私/数据迁移/公共契约/大重构/不变量变化 | `deep` | 另需 Non-Goals、Rollback；一位非作者 independent pass + 一位非作者 adversarial pass |
 
-不确定时选更高轨道；**不要为了让门禁通过而降档**。v0.2 的轨道在创建时写入 manifest，没有自动分类器或强制升级锁；这属于责任边界，不是机制强制。
+不确定时选更高轨道；**不要为了让门禁通过而降档**。v0.3 的轨道规则：
+
+- **Light 契约地板**：`light` 仍允许 ADDED 新需求，以及 MODIFIED 既有需求但**验收标准（AC 的 ID/标题/正文）逐字不变**（只调整需求标题/陈述措辞）。`light` 不得 REMOVE 既有需求、不得增删改既有 AC；违规报 `track-too-low` 并阻断归档。项目可在 `.spechelix/config.json` 的 `sensitive_capabilities`（默认 `[]`）声明敏感能力；命中该列表的变更不得使用 light（`new`/`check` 会报 `track-too-low`）。
+- **只升不降**：有效轨道由 manifest `history` 的 `created` 与 `retracked` 事件推导；手改 `change.json.track` 降低或未留历史的改动报 `track-history-mismatch`。需要提高强度时运行：
+  `spechelix retrack <id> --track standard --reason "既有 AC 变化需独立评审"`
+  只允许 light→standard、light→deep、standard→deep（可跨级升，不能同档或降档）。升档后按新轨道补齐 design/备选章节等要求；轨道进入指纹，旧证据与评审全部 stale，必须重新 `prove`/评审。没有自动语义风险分类器，初始选轨仍由作者负责；light 新增需求仍需门禁与归档重跑，但不需要独立评审（这是已知边界）。
 
 ### 小改示例（light，最短路径）
 
@@ -148,12 +153,13 @@ The system MUST reject session tokens after their expiry time.
 | `spechelix next [id]` | 确定性下一步 | `--json` |
 | `spechelix check [id]` | 结构/追溯/证据/评审/基线检查 | `--strict`（警告也算失败）, `--json` |
 | `spechelix prove <id>` | 运行门禁、校验结构化报告并记录证据 | `--gate ID`（可重复）, `--all`（默认）, `--timeout 1..3600`, `--json` |
-| `spechelix review <id>` | 记录非作者评审 | `--reviewer`, `--mode independent\|adversarial`, `--verdict pass\|changes-requested`, `--notes`, `--json` |
+| `spechelix review <id>` | 记录非作者评审、raise/resolve findings | `--reviewer`, `--mode independent\|adversarial`, `--verdict pass\|changes-requested`, `--notes`, `--finding ID:SEVERITY:SUMMARY`（可重复）, `--resolve ID`（可重复）, `--json` |
 | `spechelix task <id> <task>` | 勾选/重开任务 | `--undone`, `--json` |
 | `spechelix trace <id>` | 追溯链 | `--json` |
 | `spechelix archive <id>` | 当前树重跑全部门禁并校验、合并、归档 | `--json` |
 | `spechelix rebase <id>` | 接受当前规范基线；重叠需求需显式确认 | `--reason`（必填）, `--accept-overlap REQ_ID`（可重复，仅列实际重叠 ID）, `--json` |
-| `spechelix doctor` | 完整性/一致性/归档溯源诊断 | `--json` |
+| `spechelix retrack <id>` | 只升不降地提高轨道并记录历史 | `--track standard\|deep`, `--reason`（必填）, `--json` |
+| `spechelix doctor` | 完整性/一致性/归档全字段与溯源诊断 | `--json` |
 
 全局：`-C/--root <dir>`，`--version`，`--help`。
 
@@ -164,11 +170,12 @@ The system MUST reject session tokens after their expiry time.
 - `next --json`: `{ok, changes: [{id,title,track,phase,next_steps}]}`
 - `prove --json`: `{change, passed, purpose:"prove", results: [{gate,purpose,passed,exit_code,timed_out,fingerprint_changed,fingerprint,duration_ms,recorded_at,evidence_path,detail,command,result,result_error,report_path,report_sha256}]}`；`result` 是 `{tests_run,tests_passed,tests_failed,tests_errors,tests_skipped}` 或 `null`。
 - `review --json`: `{change,reviewer,mode,verdict,fresh,recorded_at,evidence_path,fingerprint}`
+- `review --json`（v0.3 追加）: `findings`（本次新提）, `resolves`, `open_blocking_findings`；`review` 记录 JSON 还保存 `findings[{id,severity,summary}]` 与 `resolves[]`。
 - `trace --json`: `{change, requirements:[{id,title,operation,capability,statement,acceptance:[{id,title,coverage,gates[]}],tasks[]}], reviews[], issues[]}`
-- `archive --json`: 成功 `{ok:true, change_id, archive_path, merged_capabilities, specs_before, specs_after, manifest, reverified:true, reverification:[{gate,passed,exit_code,recorded_at,evidence_path}]}`；被阻断时 `{ok:false, error, change: ChangeReport}` 且退出 1（含重跑失败时的新证据状态）。
+- `archive --json`: 成功 `{ok:true, change_id, archive_path, merged_capabilities, specs_before, specs_after, manifest, reverified:true, reverification:[{gate,passed,exit_code,recorded_at,evidence_path}]}`（`reverification[].evidence_path` 为归档目录内相对路径）；被阻断时 `{ok:false, error, change: ChangeReport}` 且退出 1（含重跑失败时的新证据状态）。
 - `rebase --json`: `ChangeReport`；`status --json` 看板；`doctor --json` `{ok, project, generator_version, canonical_capabilities, active_changes, archived_changes, errors, warnings}`。
 
-`ChangeReport` 字段：`id,title,track,author,phase,verified,can_archive,baseline_stale,tasks{done,total},gates{passed,total},acceptance{covered,total,by_criterion[]},issues[{code,message,severity,hint?}],next_steps[],gate_statuses[],reviews[],requirements[],task_list[]`。
+`ChangeReport` 字段：`id,title,track,author,phase,verified,can_archive,baseline_stale,tasks{done,total},gates{passed,total},acceptance{covered,total,by_criterion[]},issues[{code,message,severity,hint?}],next_steps[],gate_statuses[],reviews[],findings[{id,severity,summary,status,blocking,raised_by,raised_mode,raised_at,raised_in_fingerprint,resolved_by,resolved_at,resolved_in_fingerprint}],requirements[],task_list[]`。
 
 ## 6. 证据、过期与评审
 
@@ -176,6 +183,8 @@ The system MUST reject session tokens after their expiry time.
 - **结构化结果**：exit 0 不等于通过。`prove` 删除旧报告后运行命令，再解析 `junit-xml` 或 `spechelix-json`；0 个用例、任意 skipped/failed/errored、计数不一致、报告缺失/无效都使门失败。报告文件哈希纳入证据，事后修改报告会使证据 `invalid`。
 - 标准/深度变更中，证据 stale 后旧评审也失效，需要重新评审（因为评审绑定的是旧输入）。
 - 评审结论为 `changes-requested` 时不要试图让另一个评审人的 pass 覆盖；必须由提出者重审并记录 pass。`review` 拒绝作者自评（按 trim + 大小写不敏感比较）；手写 JSON 绕过 CLI 同样会被 `check` 拒绝。
+- **结构化 findings（v0.3）**：评审人用 `--finding F1:blocker:summary` 提出问题，严重度为 `blocker|major|minor`。`pass` 记录不得新提 blocker/major；`changes-requested` 可提任意。未关闭的 blocker/major 跨指纹保留并阻断归档；任何其他评审人的 fresh pass 都不能清除。只有**原评审人**（trim+casefold）可以在**后续记录**中用 `--resolve F1` 关闭，且该记录必须位于与原提出不同的指纹（在改动并重新证明之后）。同一指纹关闭会报错；未知/重复/非原评审人 resolve 也会报错。open minor 只形成 warning（`--strict` 下失败），不阻断归档。finding ID 在变更内唯一（`F1`…），旧记录没有 findings 字段视为空。
+- **Deep 双评审人**：deep 两种模式的有效 fresh pass 必须来自不同归一化 reviewer 名；同一人（含大小写/空白变体）两条 pass 仍报 `dual-mode-reviewer-separation`。这只是归因约束，不认证身份；单评审人团队无法完成 deep。
 - `prove` 运行期间源码/工件被修改（哈希变化）则该门直接失败，即使退出码为 0。
 - 本地证据文件是普通 JSON + 哈希，可以手工改；**这不是抗恶意公证**。请用分支保护与 CI 中重新运行 `spechelix check`/`prove` 建立组织信任锚。
 
@@ -192,11 +201,11 @@ The system MUST reject session tokens after their expiry time.
    没有 `--accept-overlap all`；未列全所有重叠 ID、或列了不重叠的 ID 都会报错。rebase 成功后，基线哈希/快照进入输入指纹，**旧证据与旧评审全部 stale**，必须重新 `prove` 与评审；`check` 若发现 delta 已不合法（例如 MODIFIED 的目标被删除、ADD 的 ID 已存在），报 `delta-conflict`，需改规格。
 4. 只有重新证明/评审后 `check` 为 verified，才能 `archive`；归档还会再重跑全部门禁。
 
-**锁**：`prove`/`review`/`task`/`rebase`/`archive` 会获取 `.spechelix/locks/<change>.lock`（`O_CREAT|O_EXCL`，内容含 operation/pid/host/time/nonce）。同一变更的并发操作只有一个能进行，其他立即得到退出码 2 的 `locked` 错误且不丢已完成写入；正常结束或异常退出都会释放自己持有的锁。崩溃遗留的锁不会被自动抢占：`doctor` 会列出锁文件与持有者信息；确认没有进程运行后由人删除。锁是本地单写者协议，不是跨主机/NFS 租约。
+**锁**：`prove`/`review`/`task`/`rebase`/`retrack`/`archive` 会获取 `.spechelix/locks/<change>.lock`（`O_CREAT|O_EXCL`，内容含 operation/pid/host/time/nonce）。同一变更的并发操作只有一个能进行，其他立即得到退出码 2 的 `locked` 错误且不丢已完成写入；正常结束或异常退出都会释放自己持有的锁。`archive` 还必须在变更锁之后获取**工作区级** `.spechelix/locks/archive.lock`：不同变更并发归档（可能修改同一能力）被串行化；拿不到的一方立即报 "Another archive is already in progress"，须等前者结束后重新 `check`（基线可能已 stale，按要求 rebase/重新举证）。归档的合并、`specs_before` 与写前 CAS 使用同一份规范快照；写回前若规范字节已被外部改动则 CAS 失败且不写任何文件。崩溃遗留的锁不会被自动抢占：`doctor` 会列出锁文件与持有者信息；确认没有进程运行后由人删除。锁是本地单写者协议，不是跨主机/NFS 租约。
 
 **归档重跑**：`archive` 通过初检后，会删除旧报告并在当前代码树上重跑全部配置门禁（记录 `purpose:"archive"` 的新证据）。若重跑失败/超时/工作区变化或结构化报告不绿，归档被拒且规范字节不变；此时最新证据是失败的，修复后需重新 `prove` 再归档。成功后归档 manifest 写入 `archive_reverification` 记录本次重跑结果与指纹。
 
-归档中途失败（如磁盘/写 manifest 错误）时，`archive` 尽力回滚规范与目录并报错；修复后重试。没有 `doctor --repair`；`doctor` 用于检出规范/归档损坏、manifest 元数据/操作/策略版本与归档 change.json 不一致、能力哈希链断裂、当前规范偏离最新归档或无归档来源、锁文件，不自动修数据。
+归档中途失败（如磁盘/写 manifest 错误）时，`archive` 尽力回滚规范与目录并报错；修复后重试。没有 `doctor --repair`；`doctor` 用于检出规范/归档损坏、manifest 字段集/元数据/操作/策略版本与归档 change.json 不一致、`archived_at` 与归档日期、`acceptance_covered` 与 delta/重跑门禁、`evidence_digest` 与 artifact、`archive_reverification` 与归档 evidence/报告、能力哈希链断裂、当前规范偏离最新归档或无归档来源、锁文件，不自动修数据。旧 v0.1 归档（policy_version 1、无 `archive_reverification`）仍兼容校验。
 
 ## 8. CI 与团队使用建议
 

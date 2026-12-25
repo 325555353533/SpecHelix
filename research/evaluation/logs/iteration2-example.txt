@@ -1,0 +1,32 @@
+﻿{
+  "active_changes": 0,
+  "archived_changes": 4,
+  "canonical_capabilities": [
+    "ledger"
+  ],
+  "errors": [],
+  "generator_version": "0.3.0",
+  "ok": true,
+  "project": "LedgerLite",
+  "warnings": []
+}
+python.exe : Traceback (most recent call last):
+所在位置 行:1 字符: 603
++ ...  ($tests) { & 'D:\d盘\spechelix\.venv\Scripts\python.exe' $tests 2>&1  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "D:\d��\spechelix\.worktrees\iter2\examples\ledgerlite\tests\test_export.py", line 6, in <module>
+    from ledgerlite import EXPORT_SCHEMA_VERSION, BudgetExceeded, Ledger
+ModuleNotFoundError: No module named 'ledgerlite'
+python.exe : ----------------------------------------------------------------------
+所在位置 行:1 字符: 335
++ ... perty Line; & 'D:\d盘\spechelix\.venv\Scripts\python.exe' -m unittest  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (---------------...---------------:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Ran 13 tests in 0.002s
+
+OK

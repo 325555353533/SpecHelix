@@ -3,7 +3,7 @@
 - 基线：v0.1.0，commit `4cb013c`。首版 red-team 评审判定**未通过**（A=65.8±4.5，G2/G4 未过），详见 `research/evaluation/baseline-red-team-review.md`。
 - 迭代分支：`iter1`，实现提交 `2185a4b`，合并提交 `6a2db7b`（`main`）。版本 `0.2.0`。
 - 输入：首版自测、真实 LedgerLite 评审事件、五名队友的 30 个头脑风暴候选（`01-brainstorm.md`）、red-team 首版报告中的阻断/重要/次要发现。
-- 独立复评：待 red-team 出具 `research/evaluation/iteration1-red-team-review.md`；**本文件只记录主控自测与改动，不自判“通过”**。
+- 独立复评：**未通过验收**。red-team 对 v0.2.0（对象 commit `6956e4d`）复评：实现级 **A=67.3±4.5**（R=69.7，区间 [62.8, 71.8]，较首版 65.8 +1.5，数值高于 60），但硬门槛 **G4 未通过**（G1/G2/G3/G5 通过），未达最终 A≥70/净升≥8 且无门槛回退。**本文件只记录主控自测与改动，不自判通过**；完整报告 `research/evaluation/iteration1-red-team-review.md`、`research/evaluation/iteration1-scorecard.json`。
 
 ## 1. 首版阻断/重要项与处理结果
 
@@ -60,4 +60,20 @@
 
 ## 4. 红队复评
 
-> 待 red-team 基于 v0.2.0 提交（`6a2db7b` 或后续仅文档/示例刷新提交）独立复评后写入：是否关闭 B1/B2/B3/I1–I4/M1，更新 G1–G5、A±U、H1–H5 与是否达到验收门槛；保留任何未关闭项。
+### 4.1 结论与旧发现状态
+
+- **判定：未通过验收**（G4 未过；A=67.3±4.5 高于 60，但未达最终 A≥70/净升≥8 且无门槛回退）。
+- **关闭**：B1/G2（仅标准合法报告；遗留 I5/I7）、B2/G4（同变更 40 线程×60 任务：1 成功 59 locked，重试 60/60；20 进程×20 任务：1 成功 19 exit2 locked，重试 20/20；成功数=勾选数；锁释放；doctor 报锁与 holder）、B3/H1（归档重跑失败 exit1，规范未写/既有规范逐字节不变，active 保留，锁释放；成功 manifest 含 archive_reverification；重跑中写源码因指纹变化被拒）、I1（手写 `' Alice '`/`alice`/`ALICE` 自审均被拒）、I2 核心（title/specs_after/operations/policy_version/规范漂移/两归档链均检出）、I3（timeout=1 对 sleep8 直接/派生子进程约 1.55–1.68 秒返回失败）、I4（嵌套被忽略工作区 file_count/digest 正常；上轮 3 个失败测试默认环境通过）、M1 基本关闭。
+- **独立复跑**：隔离 TEMP 后 pytest exit 0、99 通过、85.00%；ruff exit 0；clean archive build exit 0；fresh venv 装 wheel 后 0.2.0 init/new/doctor 通过；LedgerLite 13 tests OK、doctor ok（0 active/4 archived）；AST 绝对导入全标准库。
+
+### 4.2 仍未关闭（迭代二必须处理）
+
+| ID | 级别 | 发现 | 迭代二处理 |
+|---|---|---|---|
+| **B4** | **阻断 / G4** | 不同变更并发 archive 同一能力可丢需求且 doctor 报 OK。注入 barrier 后 alpha(ADD FR-001)、beta(ADD FR-002) 同时归档：两者返回 OK，规范只剩 FR-002；`specs_before` 取自 alpha 写后快照但 merge 基于空快照，链条看似连续。根因：archive 仅按 change_id 持锁，无工作区/能力级互斥或写前 CAS。 | 工作区级 archive.lock + 同一快照合并/specs_before + 写前 CAS；并发/锁/CAS 测试；修正文档并撤销“并发由 baseline 保护”的错误表述 |
+| I5 | 重要 | 不合法/不一致 JUnit 被接受（汇总 skipped/failures/errors 与 testcase 不符、错误根名、未知容器隐藏 testcase、tests 汇总不符仍 prove passed） | 严格根/直接 testcase/必需汇总属性/一致性校验 + 攻击测试 |
+| I6 | 重要 | doctor 未校验 archived_at、acceptance_covered、evidence_digest、generator_version、archive_reverification；逐项合法篡改仍 OK | doctor 固定字段集与全字段溯源校验；删除不可验证的 generator_version；旧 v0.1 兼容 |
+| I7 | 重要 | 只改 evidence 的 passed/result 为绿色（报告文件不动）→ check.verified=true | check 重解析报告并与 evidence 记录计数比对；失败证据合法无效报告判 gate-failed，虚假绿色判 invalid-evidence |
+| M2 | 次要 | README/CHANGELOG 覆盖率写 85.03%，实测与 01-result 为 85.00% | 文档统一 85.00% 并更新复评状态 |
+
+> 迭代二（v0.3.0）已对 B4、I5、I6、I7、M2 逐项修复并新增测试，同时实现 findings 闭环、light 契约地板、轨道只升不降/deep 双评审人分离；独立复评待 red-team 对象 commit 更新后另出 `iteration2-*` 报告。

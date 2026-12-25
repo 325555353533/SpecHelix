@@ -192,6 +192,7 @@ class ChangeReport:
     gate_statuses: tuple[GateStatus, ...] = ()
     coverage: dict[str, str] = field(default_factory=dict)
     reviews: tuple[ReviewStatus, ...] = ()
+    findings: tuple[dict[str, Any], ...] = ()
     issues: list[Issue] = field(default_factory=list)
     next_steps: list[str] = field(default_factory=list)
     baseline_stale: bool = False
@@ -241,6 +242,7 @@ class ChangeReport:
             "next_steps": list(self.next_steps),
             "gate_statuses": [status.to_dict() for status in self.gate_statuses],
             "reviews": [review.to_dict() for review in self.reviews],
+            "findings": [dict(finding) for finding in self.findings],
             "requirements": [
                 {
                     "id": req.id,

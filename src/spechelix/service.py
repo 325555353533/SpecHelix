@@ -22,6 +22,13 @@ from . import LOCK_SCHEMA_VERSION, SCHEMA_VERSION, __version__
 from .artifacts import parse_gates_document, set_task_checkbox
 from .errors import ArchiveBlockedError, HelixError
 from .evaluation import evaluate_change
+from .findings import (
+    BLOCKING_SEVERITIES,
+    fold_finding_records,
+    load_review_records,
+    normalize_new_findings,
+    normalize_resolves,
+)
 from .fingerprint import POLICY_VERSION, compute_fingerprint
 from .models import (
     REVIEW_MODES,
@@ -30,7 +37,8 @@ from .models import (
     ChangeReport,
     Gate,
 )
-from .reporting import green_result, validate_report_file
+from .policy import TRACK_RANK, validate_track_history
+from .reporting import green_result, result_is_green, validate_report_file
 from .specs import (
     CanonicalSpec,
     merge_delta,
@@ -86,6 +94,28 @@ def _digest_mapping(mapping: dict[str, str]) -> str:
 
 def _is_sha256(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
+
+
+_ARCHIVE_REQUIRED_FIELDS = frozenset(
+    {
+        "schema_version",
+        "change_id",
+        "title",
+        "track",
+        "author",
+        "created_at",
+        "archived_at",
+        "policy_version",
+        "operations",
+        "acceptance_covered",
+        "specs_before",
+        "specs_after",
+        "evidence_digest",
+        "artifacts",
+        "archive_reverification",
+    }
+)
+_ARCHIVE_LEGACY_FIELDS = _ARCHIVE_REQUIRED_FIELDS - {"archive_reverification"}
 
 
 class SpecHelix:
@@ -173,6 +203,75 @@ class SpecHelix:
         except Exception as exc:
             lock_path.unlink(missing_ok=True)
             raise HelixError(f"Could not write lock for change '{change_id}': {exc}") from exc
+        try:
+            yield
+        finally:
+            try:
+                raw = json.loads(lock_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and raw.get("nonce") == payload["nonce"]:
+                    lock_path.unlink(missing_ok=True)
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    @contextmanager
+    def _project_archive_lock(self, change_id: str) -> Iterator[None]:
+        """Serialize archive operations across the whole workspace.
+
+        Per-change locks do not protect two different changes that touch the same
+        capability. Every archive therefore also takes this workspace-scoped lock
+        before reading/merging canonical specs. Lock order is always per-change
+        lock then archive lock. Conflicts are explicit (exit 2); callers must wait
+        and re-check because the winning archive may have changed their baseline.
+        """
+
+        locks_dir = self.ws.helix_dir / "locks"
+        locks_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = locks_dir / "archive.lock"
+        payload = {
+            "schema_version": LOCK_SCHEMA_VERSION,
+            "change_id": change_id,
+            "operation": "archive",
+            "scope": "workspace",
+            "pid": os.getpid(),
+            "host": socket.gethostname(),
+            "acquired_at": utc_now(),
+            "nonce": secrets.token_hex(8),
+        }
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            try:
+                raw_holder = lock_path.read_text(encoding="utf-8").strip()
+                try:
+                    holder_meta = json.loads(raw_holder)
+                    holder = (
+                        f"change={holder_meta.get('change_id')}, pid={holder_meta.get('pid')}, "
+                        f"host={holder_meta.get('host')}, acquired_at={holder_meta.get('acquired_at')}"
+                        if isinstance(holder_meta, dict)
+                        else raw_holder
+                    )
+                except json.JSONDecodeError:
+                    holder = f"unreadable lock metadata: {raw_holder[:200]}"
+            except OSError:
+                holder = "(lock file is unreadable)"
+            rel_lock = lock_path.relative_to(self.ws.root).as_posix()
+            raise HelixError(
+                "Another archive is already in progress for this workspace; archives are serialized "
+                f"across changes that may touch the same canonical specs. Holder: {holder}. "
+                "Wait for it to finish, then run 'spechelix check <change>' again because your "
+                f"baseline may now be stale. If no archive is running, inspect and remove: {rel_lock}",
+                exit_code=2,
+            ) from None
+        except OSError as exc:
+            raise HelixError(f"Could not acquire workspace archive lock: {exc}") from exc
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+        except Exception as exc:
+            lock_path.unlink(missing_ok=True)
+            raise HelixError(f"Could not write workspace archive lock: {exc}") from exc
         try:
             yield
         finally:
@@ -370,6 +469,7 @@ class SpecHelix:
             },
             "requirements": requirements,
             "reviews": [review.to_dict() for review in report.reviews],
+            "findings": [dict(finding) for finding in report.findings],
             "issues": [issue.to_dict() for issue in report.issues],
         }
 
@@ -397,6 +497,8 @@ class SpecHelix:
         mode: str,
         verdict: str,
         notes: str,
+        findings: list[dict[str, str]] | None = None,
+        resolves: list[str] | None = None,
     ) -> dict[str, Any]:
         """Record an independent review bound to the current workspace fingerprint."""
 
@@ -424,6 +526,59 @@ class SpecHelix:
             now = datetime.now(UTC)
             recorded_at = now.isoformat(timespec="microseconds").replace("+00:00", "Z")
             stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
+            normalized_findings, finding_error = normalize_new_findings(findings)
+            if finding_error:
+                raise HelixError(f"Invalid finding: {finding_error}")
+            normalized_resolves, resolve_error = normalize_resolves(resolves)
+            if resolve_error:
+                raise HelixError(f"Invalid resolve: {resolve_error}")
+            if verdict == "pass" and any(
+                finding["severity"] in BLOCKING_SEVERITIES for finding in normalized_findings
+            ):
+                raise HelixError(
+                    "A pass review cannot introduce blocker/major findings; "
+                    "record verdict 'changes-requested' to raise them."
+                )
+
+            existing_records, load_issues = load_review_records(
+                cdir / "evidence" / "reviews", manifest.id
+            )
+            if load_issues:
+                raise HelixError(
+                    "Existing review records are inconsistent; repair them before recording another review:\n- "
+                    + "\n- ".join(load_issues)
+                )
+            _existing_state, existing_finding_issues = fold_finding_records(existing_records)
+            if existing_finding_issues:
+                raise HelixError(
+                    "Existing finding records are inconsistent; repair them before recording another review:\n- "
+                    + "\n- ".join(existing_finding_issues)
+                )
+            candidate_for_fold = {
+                "reviewer": clean_reviewer,
+                "mode": mode,
+                "verdict": verdict,
+                "notes": clean_notes,
+                "recorded_at": recorded_at,
+                "fingerprint": fp.digest,
+                "findings": normalized_findings,
+                "resolves": normalized_resolves,
+            }
+            combined_records = sorted(
+                [*existing_records, candidate_for_fold],
+                key=lambda item: (
+                    item["recorded_at"],
+                    item["reviewer"].strip().casefold(),
+                    item["fingerprint"],
+                ),
+            )
+            new_state, candidate_issues = fold_finding_records(combined_records)
+            if candidate_issues:
+                raise HelixError("Review findings are invalid:\n- " + "\n- ".join(candidate_issues))
+            open_blocking = sorted(
+                (finding.id for finding in new_state.values() if finding.blocking),
+                key=lambda finding_id: int(finding_id[1:]),
+            )
             record = {
                 "schema_version": SCHEMA_VERSION,
                 "change_id": manifest.id,
@@ -434,6 +589,8 @@ class SpecHelix:
                 "recorded_at": recorded_at,
                 "fingerprint": fp.digest,
                 "git": fp.git,
+                "findings": normalized_findings,
+                "resolves": normalized_resolves,
             }
             reviews_dir = cdir / "evidence" / "reviews"
             path = reviews_dir / f"{stamp}-{_safe_slug(clean_reviewer)}-{secrets.token_hex(2)}.json"
@@ -447,6 +604,9 @@ class SpecHelix:
                 "recorded_at": recorded_at,
                 "evidence_path": path.relative_to(self.ws.root).as_posix(),
                 "fingerprint": fp.digest,
+                "findings": normalized_findings,
+                "resolves": normalized_resolves,
+                "open_blocking_findings": open_blocking,
             }
 
     # ------------------------------------------------------------------ rebase
@@ -622,6 +782,64 @@ class SpecHelix:
                         exit_code=1,
                     ) from exc
                 raise HelixError(f"Rebase failed and was rolled back: {exc}", exit_code=1) from exc
+            return evaluate_change(self.ws, change_id)
+
+    def retrack_change(self, change_id: str, *, track: str, reason: str) -> ChangeReport:
+        """Raise a change's track (light -> standard -> deep) with an audit trail.
+
+        Tracks can never be lowered. Raising the track changes the input
+        fingerprint, so prior evidence and reviews become stale and must be
+        refreshed under the stronger policy.
+        """
+
+        cdir = self.ws.change_dir(change_id)
+        with self._change_lock(change_id, "retrack"):
+            manifest = self.ws.read_manifest(cdir)
+            target_track = validate_track(track)
+            clean_reason = (reason or "").strip()
+            if not clean_reason or len(clean_reason) > 500:
+                raise HelixError("Retrack requires a non-empty --reason (at most 500 characters).")
+            effective, history_problems = validate_track_history(manifest.history)
+            if history_problems or effective is None:
+                raise HelixError(
+                    "Cannot retrack: track history is invalid: "
+                    + "; ".join(history_problems or ["no effective track"]),
+                    exit_code=1,
+                )
+            if effective != manifest.track:
+                raise HelixError(
+                    f"Cannot retrack: manifest track '{manifest.track}' does not match the effective "
+                    f"track '{effective}' derived from history. Restore change.json first.",
+                    exit_code=1,
+                )
+            if TRACK_RANK[target_track] <= TRACK_RANK[manifest.track]:
+                raise HelixError(
+                    f"Track can only be raised (light -> standard -> deep); current track is "
+                    f"'{manifest.track}' and requested track is '{target_track}'.",
+                    exit_code=1,
+                )
+            now = utc_now()
+            history = (
+                *manifest.history,
+                {
+                    "at": now,
+                    "event": "retracked",
+                    "from": manifest.track,
+                    "to": target_track,
+                    "reason": clean_reason,
+                },
+            )
+            updated = ChangeManifest(
+                id=manifest.id,
+                title=manifest.title,
+                track=target_track,
+                author=manifest.author,
+                created_at=manifest.created_at,
+                baseline=manifest.baseline,
+                history=history,
+                schema_version=manifest.schema_version,
+            )
+            self.ws.write_manifest(cdir, updated)
             return evaluate_change(self.ws, change_id)
 
     # ------------------------------------------------------------------ proof
@@ -860,7 +1078,7 @@ class SpecHelix:
         """
 
         cdir = self.ws.change_dir(change_id)
-        with self._change_lock(change_id, "archive"):
+        with self._change_lock(change_id, "archive"), self._project_archive_lock(change_id):
             return self._archive_locked(cdir, change_id)
 
     def _archive_locked(self, cdir: Path, change_id: str) -> dict[str, Any]:
@@ -875,6 +1093,9 @@ class SpecHelix:
 
         manifest = self.ws.read_manifest(cdir)
 
+        # Snapshot canonical specs once. Merge, specs_before and the pre-write CAS
+        # all use these same bytes so a concurrent/manual edit cannot be lost.
+        canonical_snapshots: dict[str, bytes | None] = {}
         project_specs: dict[str, CanonicalSpec] = {}
         for path in self.ws.canonical_spec_paths():
             cap = path.parent.name
@@ -884,7 +1105,11 @@ class SpecHelix:
                 validate_capability(cap)
             except HelixError as exc:
                 raise HelixError(f"Cannot archive safely: {exc.message}", exit_code=1) from exc
-            spec, spec_issues = parse_canonical(path.read_text(encoding="utf-8"), cap)
+            snapshot_bytes = path.read_bytes() if path.is_file() else None
+            canonical_snapshots[cap] = snapshot_bytes
+            spec, spec_issues = parse_canonical(
+                snapshot_bytes.decode("utf-8") if snapshot_bytes is not None else "", cap
+            )
             if spec_issues:
                 raise HelixError(
                     f"Cannot archive safely: canonical spec '{cap}' is invalid: {'; '.join(spec_issues)}",
@@ -923,18 +1148,16 @@ class SpecHelix:
                         )
                     ac_seen[acceptance.id] = cap
 
-        originals: dict[str, bytes | None] = {}
         specs_before: dict[str, str | None] = {}
         specs_after: dict[str, str] = {}
+        originals: dict[str, bytes | None] = {}
         for cap, rendered in rendered_by_cap.items():
-            path = self.ws.canonical_path(cap)
-            if path.is_file():
-                old_bytes: bytes | None = path.read_bytes()
+            old_bytes: bytes | None = canonical_snapshots.get(cap)
+            originals[cap] = old_bytes
+            if old_bytes is not None:
                 specs_before[cap] = _sha256_bytes(old_bytes)
             else:
-                old_bytes = None
                 specs_before[cap] = None
-            originals[cap] = old_bytes
             specs_after[cap] = sha256_text(rendered)
 
         now_dt = datetime.now(UTC)
@@ -961,7 +1184,6 @@ class SpecHelix:
             "author": manifest.author,
             "created_at": manifest.created_at,
             "archived_at": archived_at,
-            "generator_version": __version__,
             "policy_version": POLICY_VERSION,
             "operations": operations,
             "acceptance_covered": sorted(
@@ -980,12 +1202,27 @@ class SpecHelix:
                         "passed": item["passed"],
                         "exit_code": item["exit_code"],
                         "recorded_at": item["recorded_at"],
-                        "evidence_path": item["evidence_path"],
+                        "evidence_path": item["evidence_path"].removeprefix(
+                            f".spechelix/changes/{manifest.id}/"
+                        ),
                     }
                     for item in rerun["results"]
                 ],
             },
         }
+
+        # CAS: canonical files must still equal the bytes this merge was computed
+        # from. SpecHelix archives serialize on the workspace archive lock; this
+        # extra check also refuses to overwrite an out-of-band manual edit.
+        for cap in sorted(rendered_by_cap):
+            path = self.ws.canonical_path(cap)
+            current_bytes = path.read_bytes() if path.is_file() else None
+            if current_bytes != canonical_snapshots.get(cap):
+                raise HelixError(
+                    f"Cannot archive: canonical spec '{cap}' changed after the merge snapshot was read "
+                    "(CAS mismatch). No files were written. Re-run 'spechelix check' and rebase.",
+                    exit_code=1,
+                )
 
         moved = False
         written_caps: list[str] = []
@@ -1047,19 +1284,23 @@ class SpecHelix:
 
         errors: list[str] = []
         warnings: list[str] = []
-        for label, path, is_dir in (
-            ("specs directory", self.ws.specs_dir, True),
-            ("changes directory", self.ws.changes_dir, True),
-            ("archive directory", self.ws.archive_dir, True),
+        # specs/changes/archive are created lazily; an empty directory is not
+        # representable in Git, so fresh clones must still pass doctor.
+        for label, path, _is_dir in (
             ("constitution", self.ws.constitution_path, False),
             ("skill", self.ws.helix_dir / "skills" / "spechelix" / "SKILL.md", False),
         ):
             if not path.exists():
                 errors.append(f"Missing required {label}: {path.relative_to(self.ws.root).as_posix()}")
-            elif is_dir and not path.is_dir():
-                errors.append(f"{label} is not a directory: {path.relative_to(self.ws.root).as_posix()}")
-            elif not is_dir and (not path.is_file() or path.stat().st_size == 0):
+            elif not path.is_file() or path.stat().st_size == 0:
                 errors.append(f"{label} is empty or not a file: {path.relative_to(self.ws.root).as_posix()}")
+        for label, path in (
+            ("specs directory", self.ws.specs_dir),
+            ("changes directory", self.ws.changes_dir),
+            ("archive directory", self.ws.archive_dir),
+        ):
+            if path.exists() and not path.is_dir():
+                errors.append(f"{label} is not a directory: {path.relative_to(self.ws.root).as_posix()}")
 
         agents_path = self.ws.root / "AGENTS.md"
         agents_text = agents_path.read_text(encoding="utf-8") if agents_path.is_file() else ""
@@ -1136,6 +1377,30 @@ class SpecHelix:
                 if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
                     errors.append(f"Archive '{folder.name}' has an unsupported manifest schema.")
                     continue
+                declared_policy = raw.get("policy_version")
+                if isinstance(declared_policy, bool) or not isinstance(declared_policy, int):
+                    errors.append(f"Archive '{folder.name}' manifest has no valid policy_version.")
+                    continue
+                if declared_policy not in (1, POLICY_VERSION):
+                    errors.append(
+                        f"Archive '{folder.name}' manifest policy_version {declared_policy} is not supported."
+                    )
+                    continue
+                allowed_fields = (
+                    _ARCHIVE_LEGACY_FIELDS if declared_policy == 1 else _ARCHIVE_REQUIRED_FIELDS
+                )
+                unknown_fields = sorted(set(raw) - _ARCHIVE_REQUIRED_FIELDS)
+                missing_fields = sorted(allowed_fields - set(raw))
+                if unknown_fields or missing_fields:
+                    parts = []
+                    if missing_fields:
+                        parts.append("missing=" + ",".join(missing_fields))
+                    if unknown_fields:
+                        parts.append("unexpected=" + ",".join(unknown_fields))
+                    errors.append(
+                        f"Archive '{folder.name}' manifest has invalid field set ({'; '.join(parts)})."
+                    )
+                    continue
                 artifacts = raw.get("artifacts")
                 if not isinstance(artifacts, dict) or not all(
                     isinstance(key, str) and isinstance(value, str)
@@ -1161,6 +1426,13 @@ class SpecHelix:
                         f"Archive '{folder.name}' integrity check failed ({'; '.join(detail)})."
                     )
                     continue
+                expected_evidence_digest = _digest_mapping(
+                    {rel: digest for rel, digest in artifacts.items() if rel.startswith("evidence/")}
+                )
+                if raw.get("evidence_digest") != expected_evidence_digest:
+                    errors.append(
+                        f"Archive '{folder.name}' evidence_digest does not match its archived evidence artifacts."
+                    )
 
                 # Manifest metadata must agree with the archived change.json,
                 # which is itself covered by the artifact hashes above.
@@ -1186,10 +1458,24 @@ class SpecHelix:
                                 f"Archive '{folder.name}' manifest field '{key}' does not match its archived change.json."
                             )
 
-                if not isinstance(raw.get("archived_at"), str) or not raw["archived_at"].strip():
+                archived_at_raw = raw.get("archived_at")
+                if not isinstance(archived_at_raw, str) or not archived_at_raw.strip():
                     errors.append(f"Archive '{folder.name}' manifest has no valid archived_at.")
-                if not isinstance(raw.get("policy_version"), int) or isinstance(raw.get("policy_version"), bool):
-                    errors.append(f"Archive '{folder.name}' manifest has no valid policy_version.")
+                else:
+                    try:
+                        archived_dt = datetime.fromisoformat(archived_at_raw.replace("Z", "+00:00"))
+                        if archived_dt.tzinfo is None:
+                            raise ValueError("missing timezone")
+                        expected_date = archived_dt.astimezone().strftime("%Y-%m-%d")
+                        if not folder.name.startswith(expected_date + "-"):
+                            errors.append(
+                                f"Archive '{folder.name}' manifest archived_at {archived_at_raw} does not match "
+                                f"its local archive date {expected_date}."
+                            )
+                    except ValueError:
+                        errors.append(
+                            f"Archive '{folder.name}' manifest archived_at is not a valid ISO-8601 timestamp with timezone."
+                        )
                 for field in ("specs_before", "specs_after"):
                     mapping = raw.get(field)
                     if not isinstance(mapping, dict) or not all(
@@ -1200,6 +1486,7 @@ class SpecHelix:
 
                 # Recompute delta operations from the archived delta specs.
                 recomputed_ops: dict[str, list[str]] = {"added": [], "modified": [], "removed": []}
+                active_acceptance_ids: set[str] = set()
                 specs_root = folder / "specs"
                 if specs_root.is_dir():
                     for entry in sorted(p for p in specs_root.iterdir() if p.is_dir()):
@@ -1221,11 +1508,28 @@ class SpecHelix:
                         recomputed_ops["added"].extend(req.id for req in delta.added)
                         recomputed_ops["modified"].extend(req.id for req in delta.modified)
                         recomputed_ops["removed"].extend(req.id for req in delta.removed)
+                        active_acceptance_ids.update(delta.acceptance_ids())
                 declared_ops = raw.get("operations")
                 if declared_ops != {key: sorted(value) for key, value in recomputed_ops.items()} and declared_ops != recomputed_ops:
                     errors.append(
                         f"Archive '{folder.name}' manifest operations do not match its archived delta specs."
                     )
+                declared_acceptance = raw.get("acceptance_covered")
+                if (
+                    not isinstance(declared_acceptance, list)
+                    or not all(isinstance(item, str) for item in declared_acceptance)
+                    or declared_acceptance != sorted(set(declared_acceptance))
+                ):
+                    errors.append(
+                        f"Archive '{folder.name}' acceptance_covered must be a sorted list of unique acceptance ids."
+                    )
+                    acceptance_covered_valid = False
+                else:
+                    acceptance_covered_valid = True
+                    if declared_acceptance != sorted(active_acceptance_ids):
+                        errors.append(
+                            f"Archive '{folder.name}' acceptance_covered does not match the active acceptance criteria in its archived delta specs."
+                        )
 
                 # Evidence must agree with the manifest's recorded policy version.
                 declared_policy = raw.get("policy_version")
@@ -1248,6 +1552,140 @@ class SpecHelix:
                         f"Archive '{folder.name}' manifest policy_version {declared_policy} "
                         f"does not match evidence policy_version(s) {sorted(evidence_policies)}."
                     )
+
+                reverify = raw.get("archive_reverification")
+                if reverify is None:
+                    if declared_policy != 1:
+                        errors.append(
+                            f"Archive '{folder.name}' manifest with policy_version {declared_policy} "
+                            "is missing archive_reverification."
+                        )
+                else:
+                    if declared_policy != POLICY_VERSION:
+                        errors.append(
+                            f"Archive '{folder.name}' archive_reverification requires policy_version "
+                            f"{POLICY_VERSION} (found {declared_policy})."
+                        )
+                    if not isinstance(reverify, dict) or set(reverify) != {"performed_at", "fingerprint", "results"}:
+                        errors.append(f"Archive '{folder.name}' archive_reverification has an invalid shape.")
+                    else:
+                        if reverify.get("performed_at") != archived_at_raw:
+                            errors.append(
+                                f"Archive '{folder.name}' archive_reverification.performed_at does not match archived_at."
+                            )
+                        if not _is_sha256(reverify.get("fingerprint")):
+                            errors.append(
+                                f"Archive '{folder.name}' archive_reverification.fingerprint is invalid."
+                            )
+                        results = reverify.get("results")
+                        if not isinstance(results, list) or not results:
+                            errors.append(
+                                f"Archive '{folder.name}' archive_reverification.results must be a non-empty list."
+                            )
+                        else:
+                            gates_data: Any = None
+                            try:
+                                gates_data = json.loads((folder / "gates.json").read_text(encoding="utf-8"))
+                            except (OSError, json.JSONDecodeError) as exc:
+                                errors.append(
+                                    f"Archive '{folder.name}' gates.json cannot be read for re-verification audit: {exc}"
+                                )
+                            gates_valid: list[Gate] = []
+                            if gates_data is not None:
+                                gates_valid, gate_issues = parse_gates_document(gates_data)
+                                if gate_issues or not gates_valid:
+                                    gates_valid = []
+                            if not gates_valid:
+                                errors.append(
+                                    f"Archive '{folder.name}' has no valid schema-2 gate configuration for re-verification audit."
+                                )
+                            else:
+                                gate_by_id = {gate.id: gate for gate in gates_valid}
+                                seen_gate_ids: set[str] = set()
+                                reverified_acceptance: set[str] = set()
+                                reverify_ok = True
+                                for index, item in enumerate(results):
+                                    label = f"Archive '{folder.name}' archive_reverification.results[{index}]"
+                                    if not isinstance(item, dict) or set(item) != {
+                                        "gate",
+                                        "passed",
+                                        "exit_code",
+                                        "recorded_at",
+                                        "evidence_path",
+                                    }:
+                                        errors.append(f"{label} has an invalid shape.")
+                                        reverify_ok = False
+                                        continue
+                                    gate_id = item.get("gate")
+                                    if gate_id not in gate_by_id:
+                                        errors.append(f"{label} references unknown gate {gate_id!r}.")
+                                        reverify_ok = False
+                                        continue
+                                    if gate_id in seen_gate_ids:
+                                        errors.append(f"{label} duplicates gate '{gate_id}'.")
+                                        reverify_ok = False
+                                        continue
+                                    seen_gate_ids.add(gate_id)
+                                    if item.get("passed") is not True or item.get("exit_code") != 0:
+                                        errors.append(f"{label} is not a passing re-verification result.")
+                                        reverify_ok = False
+                                    rel_evidence = item.get("evidence_path")
+                                    if (
+                                        not isinstance(rel_evidence, str)
+                                        or rel_evidence not in artifacts
+                                        or not rel_evidence.startswith("evidence/gates/")
+                                    ):
+                                        errors.append(f"{label} evidence_path is missing from archived artifacts.")
+                                        reverify_ok = False
+                                        continue
+                                    try:
+                                        evidence_raw = json.loads(
+                                            (folder / rel_evidence).read_text(encoding="utf-8")
+                                        )
+                                    except (OSError, json.JSONDecodeError):
+                                        errors.append(f"{label} evidence record cannot be parsed.")
+                                        reverify_ok = False
+                                        continue
+                                    if (
+                                        not isinstance(evidence_raw, dict)
+                                        or evidence_raw.get("change_id") != raw.get("change_id")
+                                        or evidence_raw.get("gate_id") != gate_id
+                                        or evidence_raw.get("purpose") != "archive"
+                                        or evidence_raw.get("passed") is not True
+                                        or evidence_raw.get("exit_code") != 0
+                                        or evidence_raw.get("fingerprint") != reverify.get("fingerprint")
+                                        or evidence_raw.get("recorded_at") != item.get("recorded_at")
+                                    ):
+                                        errors.append(
+                                            f"{label} does not agree with its archived archive-purpose evidence record."
+                                        )
+                                        reverify_ok = False
+                                        continue
+                                    green_ok, green_error = result_is_green(evidence_raw.get("result"))
+                                    if not green_ok:
+                                        errors.append(
+                                            f"{label} evidence has no green structured result: {green_error}."
+                                        )
+                                        reverify_ok = False
+                                        continue
+                                    reverified_acceptance.update(gate_by_id[gate_id].acceptance)
+                                missing_gates = sorted(set(gate_by_id) - seen_gate_ids)
+                                if missing_gates:
+                                    errors.append(
+                                        f"Archive '{folder.name}' archive_reverification does not cover gate(s): "
+                                        + ", ".join(missing_gates)
+                                        + "."
+                                    )
+                                    reverify_ok = False
+                                if (
+                                    reverify_ok
+                                    and acceptance_covered_valid
+                                    and declared_acceptance != sorted(reverified_acceptance)
+                                ):
+                                    errors.append(
+                                        f"Archive '{folder.name}' acceptance_covered does not match the acceptance ids "
+                                        "mapped to its re-verified gates."
+                                    )
                 archive_entries.append({"folder": folder, "name": folder.name, "manifest": raw})
 
         # Verify that archive transitions form one chain per capability and

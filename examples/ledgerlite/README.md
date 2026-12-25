@@ -43,4 +43,4 @@ spechelix -C examples/ledgerlite check                # 活跃变更（当前为
 
 归档后的完整工件在 `.spechelix/archive/`（`trace` 只读活跃变更，归档历史直接查看目录）。规范主文件在 `.spechelix/specs/ledger/spec.md`；归档审计清单是各归档目录下的 `manifest.json`。独立/对抗评审报告见仓库根目录 `research/evaluation/ledgerlite-{independent,adversarial}-review.md`。
 
-> 版本说明：四个归档由 SpecHelix v0.1.0 生成并保留为历史快照（gates schema 1 + `python -m unittest` 命令）。当前 v0.2.0 不接受新的 schema 1 门禁：若在此示例上继续开发，请按 `docs/usage.md` 为新的 `gates.json` 使用 `schema_version: 2` 与 JUnit XML / `spechelix-json` 结构化报告。旧归档在 v0.2.0 的增强型 `doctor` 下仍验证通过。
+> 版本说明：四个归档由 SpecHelix v0.1.0 生成并保留为历史快照（gates schema 1 + `python -m unittest` 命令）。当前 v0.3.0 不接受新的 schema 1 门禁：若在此示例上继续开发，请按 `docs/usage.md` 为新的 `gates.json` 使用 `schema_version: 2` 与严格 JUnit XML / `spechelix-json` 结构化报告。旧归档在 v0.3.0 的增强型 `doctor` 下仍验证通过。另：v0.3.0 的 light 契约地板不允许增删改既有 AC 或 REMOVE 既有需求；本示例中历史 `clarify-amount-error` 的 light 改 AC 模式在新变更中需要 `retrack` 到 standard 并获独立评审（旧归档不重评）。
