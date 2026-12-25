@@ -200,9 +200,17 @@ def finish_reviews(
     verdict: str = "pass",
 ) -> None:
     for mode in TRACK_POLICY[track].review_modes:
+        reviewer_for_mode = reviewer
+        if track == "deep" and mode == "adversarial":
+            # Deep requires independent and adversarial passes from distinct reviewer keys.
+            reviewer_for_mode = (
+                "Adversarial Reviewer"
+                if reviewer.strip().casefold() == "independent reviewer"
+                else f"{reviewer} (Adversarial)"
+            )
         svc.record_review(
             change_id,
-            reviewer=reviewer,
+            reviewer=reviewer_for_mode,
             mode=mode,
             verdict=verdict,
             notes="Checked every acceptance criterion, reviewed the diff, and inspected fresh evidence. Residual risk: test oracle is limited to the stated scenarios.",

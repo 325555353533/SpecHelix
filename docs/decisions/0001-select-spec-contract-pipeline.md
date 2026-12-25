@@ -83,3 +83,16 @@
 - **已修复** 自审 trim/casefold 绕过、归档元数据/规范漂移审计、timeout 进程树回收、嵌套工作区指纹与 README 过度表述。
 
 本 ADR 的“条件性主线”性质不变：是否达到首版/本轮验收门槛，以 red-team 基于 v0.2 证据的独立复评为准；本文不自行宣布通过。
+
+## 8. 迭代二后的实施更新（2026-12-26）
+
+迭代一 red-team 独立复评（对象 commit `6956e4d`）判定 **仍未通过**：A=67.3±4.5（较首版 +1.5、数值高于 60），但硬门槛 G4 未过。B1/B2/B3/I1–I4 关闭，M1 基本关闭；新增阻断 **B4**（不同变更并发 archive 同一能力可丢需求且 doctor 报 OK）及重要发现 **I5**（宽松 JUnit 可被不一致汇总/错误根名/隐藏 testcase 骗过）、**I6**（doctor 未校验 archived_at/acceptance_covered/evidence_digest/generator_version/archive_reverification）、**I7**（只改 evidence 的 passed/result 不改报告即可通过 check）与次要 **M2**（覆盖率数字 85.03 vs 85.00）。
+
+迭代二按 `docs/iterations/02-brainstorm.md` 取舍实现 v0.3.0：
+
+- **B4 已修复**：archive 增加工作区级 `.spechelix/locks/archive.lock` 串行化不同变更；合并、`specs_before` 与写前 CAS 使用同一规范快照；失败方得到明确冲突错误并须重新 check/rebase；`specs_before` 不再取自合并后的第二次读取。
+- **I5 已修复**：JUnit XML 根/容器/直接 testcase/汇总属性严格校验；**I7 已修复**：check 重解析报告并与 evidence 记录计数比对；**I6 已修复**：doctor 固定 manifest 字段集并校验 archived_at、acceptance_covered、evidence_digest、archive_reverification 与归档证据（不再写 generator_version，旧 v0.1 归档兼容）；**M2 已修复**：统一 85.00%。
+- **架构性补强（一致同意，非阻断）**：结构化 review findings 跨指纹闭环（仅原评审人在新指纹 resolve；open blocker/major 阻断）；light 契约地板（不得 REMOVE 需求/改既有 AC；仅文案且 AC 逐字不变仍可 light；可选 `sensitive_capabilities` 硬 floor）；轨道只升不降 + `retrack` 审计；deep 独立/对抗 pass 必须来自不同归一化评审人键。
+- **明确延后**：RED→GREEN 同 oracle、撤实现反证、变异探针、oracle/测试冻结签核、身份签名、上游导入器/schema 迁移器/UI；不扩平台。
+
+条件性主线与最终门槛仍以 red-team 对 v0.3 证据的独立复评为准；本文不自行宣布通过。

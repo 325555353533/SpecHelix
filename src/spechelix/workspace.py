@@ -43,6 +43,7 @@ _CONFIG_KEYS = {
     "generator_version",
     "default_track",
     "adapters",
+    "sensitive_capabilities",
 }
 
 
@@ -85,6 +86,11 @@ class Workspace:
     def adapters(self) -> list[str]:
         raw = self.config.get("adapters", ["generic"])
         return [str(item) for item in raw] if isinstance(raw, list) else ["generic"]
+
+    @property
+    def sensitive_capabilities(self) -> list[str]:
+        raw = self.config.get("sensitive_capabilities", [])
+        return [str(item) for item in raw] if isinstance(raw, list) else []
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -318,7 +324,20 @@ def _validate_config(data: Any) -> dict[str, Any]:
         isinstance(item, str) and item in {"generic", "claude", "codex", "cursor"} for item in adapters
     ):
         raise HelixError("Invalid SpecHelix config: 'adapters' contains unsupported entries.")
-    return dict(data)
+    sensitive = data.get("sensitive_capabilities", [])
+    if not isinstance(sensitive, list):
+        raise HelixError("Invalid SpecHelix config: 'sensitive_capabilities' must be a list of capability names.")
+    clean_sensitive: list[str] = []
+    for item in sensitive:
+        if not isinstance(item, str):
+            raise HelixError("Invalid SpecHelix config: 'sensitive_capabilities' entries must be strings.")
+        try:
+            clean_sensitive.append(validate_capability(item))
+        except HelixError as exc:
+            raise HelixError(f"Invalid SpecHelix config sensitive_capabilities: {exc.message}") from exc
+    result = dict(data)
+    result["sensitive_capabilities"] = sorted(set(clean_sensitive))
+    return result
 
 
 def validate_manifest_data(data: Any, *, expected_id: str | None = None) -> ChangeManifest:

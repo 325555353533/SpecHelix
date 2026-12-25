@@ -14,18 +14,20 @@ from typing import Any
 from . import SCHEMA_VERSION
 from .artifacts import extract_h2_sections, parse_gates_document, parse_tasks
 from .errors import HelixError
+from .findings import (
+    fold_finding_records,
+    review_record_shape_valid,
+)
 from .fingerprint import Fingerprint, compute_fingerprint
 from .models import (
-    REVIEW_MODES,
-    VERDICTS,
     ChangeReport,
     Gate,
     GateStatus,
     Issue,
     ReviewStatus,
 )
-from .policy import SECTION_TITLES, TRACK_POLICY
-from .reporting import result_is_green
+from .policy import SECTION_TITLES, TRACK_POLICY, validate_track_history
+from .reporting import result_is_green, validate_report_file
 from .specs import (
     CanonicalSpec,
     DeltaSpec,
@@ -87,6 +89,26 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
     gates_config_ok = True
     delta_req_ids: set[str] = set()
     delta_ac_ids: set[str] = set()
+
+    # --------------------------------------------------------- track history
+    effective_track, history_problems = validate_track_history(manifest.history)
+    for problem in history_problems:
+        _add(
+            issues,
+            "track-history-invalid",
+            f"Track history is invalid: {problem}.",
+            hint="Restore change.json from version control; only 'spechelix retrack' may raise a track.",
+        )
+    if effective_track is not None and effective_track != manifest.track:
+        _add(
+            issues,
+            "track-history-mismatch",
+            f"Manifest track '{manifest.track}' does not match the effective track '{effective_track}' derived from history.",
+            hint=(
+                f"Restore the manifest track, or raise it explicitly with: "
+                f'spechelix retrack {change_id} --track <higher> --reason "..."'
+            ),
+        )
 
     # ------------------------------------------------------------- proposal
     proposal_text = read_text(cdir / "proposal.md")
@@ -321,6 +343,40 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
                     hint=f'Restore the snapshot from version control, or refresh it explicitly with: spechelix rebase {change_id} --reason "refresh baseline snapshot"',
                 )
         if not canonical_bad:
+            if track == "light":
+                retrack_hint = (
+                    f'Run: spechelix retrack {change_id} --track standard --reason "..." '
+                    "then re-prove and obtain an independent review."
+                )
+                if cap in workspace.sensitive_capabilities:
+                    _add(
+                        issues,
+                        "track-too-low",
+                        f"Capability '{cap}' is declared sensitive in project config; the light track is not allowed.",
+                        hint=retrack_hint,
+                    )
+                if delta.removed:
+                    _add(
+                        issues,
+                        "track-too-low",
+                        f"Light track cannot REMOVE existing requirement(s) in '{cap}': "
+                        f"{', '.join(req.id for req in delta.removed)}.",
+                        hint=retrack_hint,
+                    )
+                existing_by_id = (
+                    {req.id: req for req in existing.requirements} if existing is not None else {}
+                )
+                for modified in delta.modified:
+                    original = existing_by_id.get(modified.id)
+                    if original is None or original.acceptance != modified.acceptance:
+                        _add(
+                            issues,
+                            "track-too-low",
+                            f"Light track cannot add, remove, or change acceptance criteria of existing "
+                            f"requirement {modified.id} in '{cap}'. Only wording of the title/statement may "
+                            "change while every acceptance criterion stays identical.",
+                            hint=retrack_hint,
+                        )
             merged, merge_issues = merge_delta(existing, delta)
             for problem in merge_issues:
                 spec_ok = False
@@ -514,6 +570,7 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
     # --------------------------------------------------------------- reviews
     reviews: list[ReviewStatus] = []
     review_dir = cdir / "evidence" / "reviews"
+    raw_review_records: list[dict[str, Any]] = []
     if review_dir.is_dir():
         for path in sorted(file for file in review_dir.glob("*.json") if file.is_file()):
             try:
@@ -521,11 +578,12 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
             except (OSError, json.JSONDecodeError) as exc:
                 _add(issues, "invalid-review", f"Review record {path.name} cannot be parsed: {exc}")
                 continue
-            valid, problem = _review_shape_valid(raw_review, change_id)
+            valid, problem = review_record_shape_valid(raw_review, change_id)
             if not valid:
                 _add(issues, "invalid-review", f"Review record {path.name} is invalid: {problem}")
                 continue
             fresh = bool(raw_review["fingerprint"] == current_fp.digest)
+            raw_review_records.append(raw_review)
             reviews.append(
                 ReviewStatus(
                     reviewer=raw_review["reviewer"],
@@ -538,6 +596,57 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
                 )
             )
     reviews.sort(key=lambda item: (item.recorded_at, item.evidence_path or ""))
+    raw_review_records.sort(
+        key=lambda item: (
+            item["recorded_at"],
+            item["reviewer"].strip().casefold(),
+            item["fingerprint"],
+        )
+    )
+    findings_state, finding_problems = fold_finding_records(raw_review_records)
+    for problem in finding_problems:
+        _add(
+            issues,
+            "invalid-finding",
+            f"Review finding records are inconsistent: {problem}.",
+            hint=(
+                "Repair the review records; only the original reviewer can resolve a finding, "
+                "and only in a later review recorded on a different fingerprint."
+            ),
+        )
+    findings_ordered = sorted(findings_state.values(), key=lambda item: int(item.id[1:]))
+    open_blocking = [finding for finding in findings_ordered if finding.blocking]
+    if open_blocking:
+        detail = ", ".join(
+            f"{finding.id} ({finding.severity}, raised by {finding.raised_by})"
+            for finding in open_blocking
+        )
+        first = open_blocking[0]
+        _add(
+            issues,
+            "open-findings",
+            f"Open blocker/major finding(s) remain: {detail}.",
+            hint=(
+                f'Only the original reviewer can resolve each finding after rework and fresh proof, e.g.: '
+                f'spechelix review {change_id} --reviewer "{first.raised_by}" --mode {first.raised_mode} '
+                f'--verdict pass --resolve {first.id} --notes "verified the fix and residual risk"'
+            ),
+        )
+    open_minor = [
+        finding
+        for finding in findings_ordered
+        if finding.status == "open" and finding.severity == "minor"
+    ]
+    if open_minor:
+        _add(
+            issues,
+            "open-minor-findings",
+            "Open minor finding(s) (non-blocking): "
+            + ", ".join(f"{finding.id} raised by {finding.raised_by}" for finding in open_minor)
+            + ".",
+            severity="warning",
+            hint="The original reviewer may resolve minor findings in a later review; they do not block verification.",
+        )
 
     author_key = manifest.author.strip().casefold()
     for review in reviews:
@@ -553,6 +662,7 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
                 hint="Ask a different reviewer to inspect the change and record a fresh review.",
             )
 
+    latest_by_mode: dict[str, dict[str, ReviewStatus]] = {}
     for mode in policy.review_modes:
         relevant = [
             review
@@ -575,6 +685,7 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
         latest: dict[str, ReviewStatus] = {}
         for review in relevant:
             latest[review.reviewer.strip().casefold()] = review
+        latest_by_mode[mode] = latest
         blocked_by = sorted(name for name, review in latest.items() if review.verdict == "changes-requested")
         if blocked_by:
             _add(
@@ -589,6 +700,31 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
                 "review-not-passed",
                 f"No current {mode} review has a passing verdict.",
                 hint=f"Complete the {mode} review and record a pass with spechelix review.",
+            )
+
+    if track == "deep":
+        independent_passes = {
+            key for key, review in latest_by_mode.get("independent", {}).items() if review.verdict == "pass"
+        }
+        adversarial_passes = {
+            key for key, review in latest_by_mode.get("adversarial", {}).items() if review.verdict == "pass"
+        }
+        if independent_passes and adversarial_passes and not any(
+            independent != adversarial
+            for independent in independent_passes
+            for adversarial in adversarial_passes
+        ):
+            shared = ", ".join(sorted(independent_passes))
+            _add(
+                issues,
+                "dual-mode-reviewer-separation",
+                "Deep track requires independent and adversarial passes from different reviewers "
+                f"(reviewer names are compared after trimming and case-folding); current passes are both from: {shared}.",
+                hint=(
+                    "Ask a second reviewer who is not the author to record the missing mode: "
+                    f'spechelix review {change_id} --reviewer "<second-reviewer>" --mode adversarial '
+                    '--verdict pass --notes "<what was attacked and residual risk>"'
+                ),
             )
 
     # ----------------------------------------------------------------- phase
@@ -635,6 +771,7 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
         gate_statuses=tuple(gate_statuses),
         coverage=coverage,
         reviews=tuple(reviews),
+        findings=tuple(finding.to_dict() for finding in findings_ordered),
         issues=issues,
         baseline_stale=baseline_stale,
         can_archive=can_archive,
@@ -660,25 +797,6 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
         steps = ["No immediate action."]
     report.next_steps = steps
     return report
-
-
-def _review_shape_valid(raw: Any, change_id: str) -> tuple[bool, str]:
-    if not isinstance(raw, dict):
-        return False, "not an object"
-    if raw.get("schema_version") != SCHEMA_VERSION:
-        return False, "unsupported schema_version"
-    if raw.get("change_id") != change_id:
-        return False, "change_id mismatch"
-    for field in ("reviewer", "mode", "verdict", "recorded_at", "fingerprint"):
-        if not isinstance(raw.get(field), str) or not raw[field].strip():
-            return False, f"missing or invalid {field}"
-    if raw["mode"] not in REVIEW_MODES:
-        return False, "unknown review mode"
-    if raw["verdict"] not in VERDICTS:
-        return False, "unknown verdict"
-    if not isinstance(raw.get("notes", ""), str):
-        return False, "notes must be a string"
-    return True, ""
 
 
 def _evaluate_gate_evidence(
@@ -777,8 +895,28 @@ def _evaluate_gate_evidence(
     if recorded_report_sha is None:
         if actual_report_sha is not None:
             return invalid("structured report file exists but evidence recorded no report hash")
+        if data.get("passed") is True or data.get("result") is not None:
+            return invalid("evidence claims a structured result without a recorded report")
     elif not isinstance(recorded_report_sha, str) or recorded_report_sha != actual_report_sha:
         return invalid("structured report file is missing or changed after proof")
+    else:
+        # Re-parse the report and compare it with the counts recorded in the
+        # evidence file. Editing only evidence counts/passed flags is detected.
+        parsed_counts, parsed_error = validate_report_file(report_file, gate.report_format)
+        if parsed_error or parsed_counts is None:
+            # A normal failed proof may legitimately record an invalid report.
+            # Claiming a passing/green result alongside such a report is invalid.
+            if (
+                data.get("passed") is True
+                or data.get("result") is not None
+                or data.get("result_ok") is True
+            ):
+                return invalid(
+                    f"evidence claims a result that the parsed structured report does not support: "
+                    f"{parsed_error or 'invalid report'}"
+                )
+        elif data.get("result") != parsed_counts.to_dict():
+            return invalid("recorded result counts do not match the parsed structured report")
 
     result_ok, result_error = result_is_green(data.get("result"))
     if not result_ok and data.get("result") is None and isinstance(data.get("result_error"), str):

@@ -4,7 +4,7 @@
 
 三张课程截图里的 OpenSpec、Spec Kit、Superpowers 各自覆盖了规格变更、全流程工件与 Agent 工程纪律。上游核验（`research/upstream/`）表明：三者的“自动/验证/归档”多依赖 Agent 自觉、自评或 LLM 启发式。把三套命令叠在一起只会制造重复真相源与认知负担。
 
-SpecHelix v0.2 用以下原则整合三者：
+SpecHelix v0.3 用以下原则整合三者：
 
 1. **一个权威源**：`.spechelix/` 内的 Markdown + JSON 是唯一 SDD 状态；上游工具只提供思想/格式兼容，不形成第二写入口。
 2. **一个确定性内核**：状态派生、结构校验、追溯、delta 合并、指纹、证据、评审记录、归档与完整性检查全部由 Python 3.11+ 标准库完成，不联网、不调用 LLM、不需要 API key。
@@ -126,8 +126,9 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 5. 任务解析：非空、格式正确、引用已知需求、每个 ADDED/MODIFIED 需求至少被一个任务引用；未完成任务报 `open-tasks`。
 6. 门禁：schema v2、非空、每门有合法 `report` 配置、AC 映射存在且覆盖全部 AC。
 7. 计算当前输入指纹；对每个 gate 读取最新证据并与当前指纹、命令/AC/报告定义核对；验证报告文件哈希与证据中记录的哈希一致，并用 `reporting.result_is_green` 验证结构化计数。派生 `passed/failed/stale/missing/invalid`。
-8. 读取评审记录，仅“当前指纹 + 非作者（trim/casefold 比较）+ 最新结论”可用于满足轨道要求；任何未关闭的 `changes-requested` 阻断。
-9. 计算 phase、coverage、can_archive、issues（error/warning）、next_steps。
+8. 读取评审记录，仅“当前指纹 + 非作者（trim/casefold 比较）+ 最新结论”可用于满足轨道要求；任何未关闭的 `changes-requested` 阻断。折叠 findings 账本：未关闭 blocker/major 报 `open-findings`（跨指纹保留）；open minor 仅 warning。Deep 两种有效 pass 的归一化 reviewer 必须不同，否则 `dual-mode-reviewer-separation`。
+9. 轨道历史校验：从 history 推导有效轨道；手改降档/不一致报 `track-history-mismatch`。Light 执行契约地板：REMOVE 既有需求、增删改既有 AC、命中 `sensitive_capabilities` → `track-too-low`。
+10. 计算 phase、coverage、can_archive、issues（error/warning）、next_steps、findings 状态。
 
 输出是稳定 JSON 契约（`ChangeReport.to_dict()`），人类输出只是渲染。
 
@@ -144,18 +145,19 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 
 - 作者身份来自 `change.json.author`；评审人同名（大小写不敏感）被拒。
 - 评审记录绑定当前指纹与 Git 快照；`verdict=pass|changes-requested`；`mode=independent|adversarial`。
-- 轨道要求：light 无正式评审；standard 至少 1 位非作者的最新 fresh independent 结论为 pass；deep 还需至少 1 位非作者的 fresh adversarial pass。
+- 轨道要求：light 无正式评审；standard 至少 1 位非作者的最新 fresh independent 结论为 pass；deep 还需至少 1 位非作者的 fresh adversarial pass，且两种模式的 reviewer 归一化键必须不同（只要求存在一对不同，归因约束而非身份认证）。
 - 任一评审人当前最新结论为 `changes-requested`（且未有同人后续 pass）都阻断，即便另一位已 pass。输入变化后旧评审自动失效，需要重新评审。
+- **Findings 账本（v0.3）**：review 可选 `findings[{id,severity(blocker|major|minor),summary}]` 与 `resolves[ID]`。按 `recorded_at` 顺序折叠：resolve 必须指向已存在、未关闭、由**原评审人**（trim/casefold）提出、且记录指纹不同于提出时指纹的 finding；同一记录先处理 resolves 再加入本次新 findings，故不能自提自关。未关闭 blocker/major 阻断；open minor 为 warning。`pass` 记录不得新提 blocker/major。旧评审无这两个字段视为空。
 
 ### 4.5 `archive`：检查、合并、落账、可回滚
 
-1. 获取变更级单写锁；重新评估；只要有任何 error 或 `can_archive=false`，拒绝并展示阻断项；规范主文件保持不变（此阶段不重跑门禁）。
+1. 获取变更级单写锁，再获取**工作区级 archive 锁** `.spechelix/locks/archive.lock`（不同变更并发归档串行化；拿不到锁立即报错退出 2，等待并重新检查基线）。重新评估；只要有任何 error 或 `can_archive=false`，拒绝并展示阻断项；规范主文件保持不变（此阶段不重跑门禁）。
 2. **当前树重跑**：删除旧报告，在当前工作区重跑所有配置门禁，记录 `purpose="archive"` 的新证据；任一失败、超时、工作区变化或报告不绿则重新评估并拒绝归档，规范字节不变。
-3. 重跑成功后再评估，必须仍为 verified；在内存中读取全部规范、对每个 delta 执行 `merge_delta` 并渲染；再次检查全项目需求/AC 全局唯一；解析失败或 merge 冲突则拒绝。
-4. 记录 `specs_before`（不存在为 null）与 `specs_after` 哈希、全部变更目录 artifact（含报告）哈希、evidence digest 与 `archive_reverification`（本次重跑结果、时间、指纹）。
-5. 先原子写各规范主文件（临时文件+fsync+`os.replace`）；随后 `os.replace(change_dir, archive/<date>-<id>)`；最后原子写入 `manifest.json`。归档时间用微秒精度，便于能力链排序。
+3. 重跑成功后再评估，必须仍为 verified；对全部规范主文件**只读一次**形成 `canonical_snapshots`，从这份字节解析、对每个 delta 执行 `merge_delta` 并渲染；再次检查全项目需求/AC 全局唯一；解析失败或 merge 冲突则拒绝。
+4. 用同一快照记录 `specs_before`（不存在为 null）、`specs_after` 哈希、全部变更目录 artifact（含报告）哈希、`evidence_digest`（对 `evidence/` 条目的摘要）与 `archive_reverification`（本次重跑结果、归档内 evidence 相对路径、时间、同一终局指纹）。归档 manifest 字段集固定并由 doctor 严格校验；不再写不可独立验证的 generator_version。
+5. **写前 CAS**：再次读取每个目标规范并与此前快照逐字节比较；若被外部改动则拒绝且不写任何文件。随后按规范原子写入（临时文件+fsync+`os.replace`）；`os.replace(change_dir, archive/<date>-<id>)`；最后原子写入 `manifest.json`。归档时间用微秒精度，便于能力链排序。
 6. 步骤 5 任一步失败：尝试把归档目录搬回、清除半写 manifest、按原始字节恢复旧规范/删除新建规范与空目录，返回“已回滚”错误。这里提供的是**受控失败下的尽力回滚**，不是分布式事务或断电恢复（见局限）。
-7. 成功后活跃目录消失，规范生效；释放锁。`doctor` 离线核验归档 artifact 哈希、manifest 元数据与归档 change.json 对账、operations、policy_version 与证据一致性、跨归档能力哈希链，以及当前规范是否等于链尾（否则报漂移）或没有归档来源。
+7. 成功后活跃目录消失，规范生效；释放 archive 锁与变更锁。`doctor` 离线核验归档 artifact 哈希、固定字段集/manifest 元数据与归档 change.json 对账、operations 与归档 delta 对账、acceptance_covered 与 delta/重验门禁映射、evidence_digest、archived_at 时间戳与本地归档日期、policy_version 与证据一致性、`archive_reverification` 与归档 archive-purpose evidence/绿色结果/门禁覆盖；对旧 v0.1 归档（policy_version 1、无 archive_reverification）保持兼容。同时校验跨归档能力哈希链与当前规范是否等于链尾（否则报漂移）或没有归档来源。
 
 ### 4.6 `rebase`：并发规格修改的显式协调
 
@@ -193,16 +195,16 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 | 评审 | 不需要正式评审（仍建议自审） | 1 位非作者 independent pass | independent + adversarial pass（均非作者） |
 | 归档 | 全门禁 + 当前证据 | 同上 + 评审 | 同上 + 两类评审 |
 
-分类是人的判断，写在 manifest 中并可审计；v0.2 不自动升级/禁止降档。轻量轨只减少文档和评审仪式，不减少可追溯性与门禁（schema 2 报告与归档重跑同样适用），这是对课程“轻量变更”与工程安全之间张力的取舍。
+分类仍是人的判断，但 v0.3 增加确定性护栏：有效轨道由 history 的 `created`/`retracked` 事件推导，只允许严格升档；`spechelix retrack` 是唯一 CLI 升档方式（写 reason、改变指纹并令旧证据/评审 stale）。Light 有契约地板：不得 REMOVE 既有需求、不得增删改既有 AC（只改标题/陈述且 AC 逐字不变可 light）；项目可通过 `sensitive_capabilities` 声明硬 floor。不按 ADDED/MODIFIED 标签或关键词语义自动分类，避免误伤合法文案改动；初始选轨仍由作者负责。Deep 双模式要求不同评审人键。
 
 ## 7. 安全与信任边界
 
 - **无网络/无遥测/无自动升级**；安装后运行时零第三方依赖。
 - **路径与 ID 校验**：change id/capability/gate id 采用白名单式正则；`..`、路径分隔符、绝对路径被拒；归档/规范路径由经校验的 ID 构造。
 - **任意命令执行面**：`gates.json.command` 是受信任仓库代码，`prove`/`archive` 显式运行它（类似 `make test`）；`shell=True` 是跨平台兼容选择，但意味着不接受不可信仓库的 gates。JSON 只读，命令不会被远端自动触发；CI 中运行同样需要信任该仓库。超时终止进程树是尽力而为的本地保护，不是沙箱；输出尾部可能含敏感文本，报告/证据按仓库敏感数据保护。
-- **单写锁与原子写/回滚**：`prove`/`review`/`task`/`rebase`/`archive` 用 `.spechelix/locks/<change>.lock`（`O_EXCL`）串行化同一变更；锁是本地、人工清理陈旧锁的协作机制，不防跨主机/恶意抢锁。常规 JSON/Markdown 写入使用同目录临时文件 + `fsync` + `os.replace`；归档在受控异常下按原始字节回滚（见 4.5）。仍无 WAL/断电恢复日志，进程在归档两次替换间被强杀可能需要 Git/人工恢复。
-- **本地证据不是抗恶意公证**：证据/评审/归档清单是本仓库 JSON/XML + 哈希，可检测意外损坏、报告与证据不一致、manifest 与归档 change.json 不一致、能力链断裂与规范漂移，但拥有完整写权限者可以重算全部。强身份与抗篡改信任锚必须来自受保护分支、CI 重跑与外部签名——不在 v0.2 内。
-- **测试有效性仍不能自动证明**：`prove` 证明命令在当前输入上退出 0 且结构化报告 green（至少执行一个 check、skip/failed/errors=0、报告未被改动）；它不能证明断言足够强、oracle 正确或验收被完整捕获。独立评审与反例/探索性测试是必要补偿；RED/GREEN 同 oracle、变异探针、结构化 findings 闭环在路线图中。
+- **单写锁、归档全局锁与原子写/回滚**：`prove`/`review`/`task`/`rebase`/`retrack`/`archive` 用 `.spechelix/locks/<change>.lock`（`O_EXCL`）串行化同一变更；`archive` 另取工作区级 `.spechelix/locks/archive.lock`，对跨变更同能力合并串行化，并用同一规范快照 + 写前 CAS 防止外部改动被覆盖。锁是本地、人工清理陈旧锁的协作机制，不防跨主机/恶意抢锁。常规 JSON/Markdown 写入使用同目录临时文件 + `fsync` + `os.replace`；归档在受控异常下按原始字节回滚（见 4.5）。仍无 WAL/断电恢复日志，进程在归档两次替换间被强杀可能需要 Git/人工恢复。
+- **本地证据不是抗恶意公证**：证据/评审/归档清单是本仓库 JSON/XML + 哈希；`check` 重解析当前报告并与 evidence 计数/哈希比对，`doctor` 校验归档全字段、能力链与漂移；但拥有完整写权限者可以一致地重写全部。强身份与抗篡改信任锚必须来自受保护分支、CI 重跑与外部签名——不在 v0.3 内。Review findings 只是归因与流程约束，不认证身份。
+- **测试有效性仍不能自动证明**：`prove` 证明命令在当前输入上退出 0 且严格结构化报告 green（JUnit 根/子节点/汇总一致或严格 JSON、至少执行一个 check、skip/failed/errors=0、报告未被改动且与 evidence 重解析一致）；它不能证明断言足够强、oracle 正确或验收被完整捕获。独立/对抗评审与 findings 闭环是补偿；RED/GREEN 同 oracle、撤实现反证、变异探针仍在路线图中。
 - **许可/归属**：原创代码 MIT；不包含上游代码；只在文档中引用并归属上游名称与事实。未复制 CC BY-SA 的 CoC 或来源不明内容。见 `THIRD_PARTY_NOTICES.md`。
 
 ## 8. 可扩展性
@@ -232,5 +234,5 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 ## 10. 设计决策与未决问题
 
 - ADR-0001：五案比较、条件性选定 A 主线及融合边界；迭代一已关闭“归档不重跑”“无单写锁”“rebase 仅换哈希”三项缺口（见 `docs/iterations/01-result.md` 与 red-team 复评）。
-- 主要未决问题：RED/GREEN 同 oracle 与测试变异探针；结构化 review findings 闭环；轨道防降档；归档断电恢复日志；上游导入器；大规模仓库指纹性能；跨平台 CI 实测；本地身份与外部信任锚。
+- 主要未决问题：RED/GREEN 同 oracle、撤实现反证与测试变异探针；真实身份认证/外部签名；归档断电恢复日志；上游导入器/schema 迁移器；大规模仓库指纹性能；跨平台 CI 实测；初始 light 误选仍靠作者判断（只有确定性契约地板，无语义分类器）。
 - 这些未决问题不应靠文档修辞掩盖，应在迭代记录与红队复评中按证据关闭或保留。

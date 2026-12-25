@@ -107,32 +107,93 @@ def _load_junit_xml(path: Path) -> tuple[CheckCounts | None, str | None]:
     except (OSError, ET.ParseError) as exc:
         return None, f"JUnit XML report cannot be parsed: {exc}"
     root = tree.getroot()
-    cases = [element for element in root.iter() if _local_name(element.tag) == "testcase"]
-    passed = failed = errors = skipped = 0
-    for case in cases:
-        has_error = has_failure = has_skipped = False
-        for child in case:
-            local = _local_name(child.tag)
-            if local == "error":
-                has_error = True
-            elif local == "failure":
-                has_failure = True
-            elif local == "skipped":
-                has_skipped = True
-        if has_error:
-            errors += 1
-        elif has_failure:
-            failed += 1
-        elif has_skipped:
-            skipped += 1
-        else:
-            passed += 1
+    root_name = _local_name(root.tag)
+    if root_name == "testsuite":
+        suites = [root]
+    elif root_name == "testsuites":
+        suites = []
+        for child in root:
+            child_name = _local_name(child.tag)
+            if child_name != "testsuite":
+                return None, (
+                    f"JUnit XML <testsuites> may only contain <testsuite> elements; found <{child_name}>"
+                )
+            suites.append(child)
+        if not suites:
+            return None, "JUnit XML <testsuites> contains no <testsuite>"
+    else:
+        return None, (
+            f"JUnit XML root must be <testsuite> or <testsuites>; found <{root_name}>"
+        )
+
+    total_run = total_passed = total_failed = total_errors = total_skipped = 0
+    allowed_suite_children = {"testcase", "properties", "system-out", "system-err"}
+    for suite in suites:
+        for child in suite:
+            child_name = _local_name(child.tag)
+            if child_name not in allowed_suite_children:
+                return None, (
+                    f"JUnit <testsuite> contains unexpected element <{child_name}> "
+                    "(nested suites and unknown containers are not accepted)"
+                )
+        cases = [child for child in suite if _local_name(child.tag) == "testcase"]
+        passed = failed = errors = skipped = 0
+        for case in cases:
+            has_error = has_failure = has_skipped = False
+            for child in case:
+                local = _local_name(child.tag)
+                if local == "error":
+                    has_error = True
+                elif local == "failure":
+                    has_failure = True
+                elif local == "skipped":
+                    has_skipped = True
+            if has_error:
+                errors += 1
+            elif has_failure:
+                failed += 1
+            elif has_skipped:
+                skipped += 1
+            else:
+                passed += 1
+        # JUnit summaries must agree with the actual <testcase> children. A
+        # summary of skipped/failed/errors cannot be hidden by empty testcase
+        # bodies, and missing required summary attributes are rejected.
+        for attr in ("tests", "failures", "errors"):
+            if attr not in suite.attrib:
+                return None, f"JUnit <testsuite> is missing required summary attribute '{attr}'"
+        actual_by_attr = {
+            "tests": len(cases),
+            "failures": failed,
+            "errors": errors,
+            "skipped": skipped,
+        }
+        for attr, actual in actual_by_attr.items():
+            if attr not in suite.attrib:
+                continue
+            raw_value = suite.attrib[attr]
+            try:
+                declared = int(raw_value)
+            except (TypeError, ValueError):
+                return None, f"JUnit testsuite attribute '{attr}' must be a non-negative integer"
+            if declared < 0:
+                return None, f"JUnit testsuite attribute '{attr}' must be a non-negative integer"
+            if declared != actual:
+                return None, (
+                    f"JUnit testsuite summary '{attr}' declares {declared} but its <testcase> "
+                    f"children yield {actual}"
+                )
+        total_run += len(cases)
+        total_passed += passed
+        total_failed += failed
+        total_errors += errors
+        total_skipped += skipped
     counts = CheckCounts(
-        tests_run=len(cases),
-        tests_passed=passed,
-        tests_failed=failed,
-        tests_errors=errors,
-        tests_skipped=skipped,
+        tests_run=total_run,
+        tests_passed=total_passed,
+        tests_failed=total_failed,
+        tests_errors=total_errors,
+        tests_skipped=total_skipped,
     )
     return _validated_counts(counts)
 

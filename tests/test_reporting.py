@@ -82,7 +82,7 @@ def test_junit_xml_report_classifies_error_failure_skipped_passed_and_namespaces
     report.write_text(
         """<?xml version="1.0" encoding="utf-8"?>
 <testsuites xmlns:ns="urn:test">
-  <testsuite name="suite" tests="5">
+  <testsuite name="suite" tests="5" failures="1" errors="2" skipped="1">
     <testcase classname="c" name="passed"/>
     <ns:testcase classname="c" name="failure"><failure message="bad"/></ns:testcase>
     <testcase classname="c" name="error"><error message="boom"/></testcase>
@@ -98,12 +98,12 @@ def test_junit_xml_report_classifies_error_failure_skipped_passed_and_namespaces
     ok, reason = green_result(counts)
     assert not ok and "skipped" in (reason or "")
 
-    report.write_text('<testsuite name="empty" tests="0"></testsuite>', encoding="utf-8")
+    report.write_text('<testsuite name="empty" tests="0" failures="0" errors="0"></testsuite>', encoding="utf-8")
     counts, error = validate_report_file(report, "junit-xml")
     assert error is None and counts == CheckCounts(0, 0)
     assert green_result(counts)[0] is False
 
-    report.write_text('<testsuite name="green"><testcase name="a"/><testcase name="b"/></testsuite>', encoding="utf-8")
+    report.write_text('<testsuite name="green" tests="2" failures="0" errors="0"><testcase name="a"/><testcase name="b"/></testsuite>', encoding="utf-8")
     counts, error = validate_report_file(report, "junit-xml")
     assert error is None and counts == CheckCounts(2, 2) and green_result(counts) == (True, None)
 
@@ -124,3 +124,77 @@ def test_result_is_green_rejects_missing_or_malformed_recorded_counts() -> None:
 def test_validate_report_unknown_format_before_existence_check(tmp_path: Path) -> None:
     counts, error = validate_report_file(tmp_path, "csv")
     assert counts is None and "unsupported report format" in (error or "")
+
+
+def test_junit_rejects_inconsistent_summaries_wrong_roots_and_hidden_testcases(tmp_path: Path) -> None:
+    report = tmp_path / "junit.xml"
+    attacks = [
+        (
+            '<testsuites><testsuite tests="1" failures="0" errors="0" skipped="1"><testcase name="a"/></testsuite></testsuites>',
+            "summary 'skipped' declares 1",
+        ),
+        (
+            '<testsuite tests="1" failures="1" errors="1"><testcase name="a"/></testsuite>',
+            "summary 'failures' declares 1",
+        ),
+        (
+            '<report><testcase name="a"/></report>',
+            "root must be <testsuite> or <testsuites>",
+        ),
+        (
+            '<testsuites><testcase name="a"/></testsuites>',
+            "may only contain <testsuite>",
+        ),
+        (
+            '<testsuite tests="1" failures="0" errors="0"><nested><testcase name="a"/></nested></testsuite>',
+            "unexpected element <nested>",
+        ),
+        (
+            '<testsuite failures="0" errors="0"><testcase name="a"/></testsuite>',
+            "missing required summary attribute 'tests'",
+        ),
+        (
+            '<testsuite tests="x" failures="0" errors="0"><testcase name="a"/></testsuite>',
+            "must be a non-negative integer",
+        ),
+        (
+            '<testsuite tests="-1" failures="0" errors="0"/>',
+            "must be a non-negative integer",
+        ),
+        (
+            '<testsuite tests="2" failures="0" errors="0"><testcase name="a"/></testsuite>',
+            "declares 2",
+        ),
+        (
+            "<testsuites></testsuites>",
+            "contains no <testsuite>",
+        ),
+        (
+            '<testsuite tests="1" failures="0" errors="0"><testcase name="a"><error/><failure/></testcase></testsuite>',
+            "declares",
+        ),
+    ]
+    for xml, needle in attacks:
+        report.write_text(xml, encoding="utf-8")
+        counts, error = validate_report_file(report, "junit-xml")
+        assert counts is None and needle in (error or ""), (xml, error)
+
+
+def test_junit_accepts_multiple_consistent_suites_and_metadata_children(tmp_path: Path) -> None:
+    report = tmp_path / "junit.xml"
+    report.write_text(
+        """<testsuites>
+  <testsuite name="a" tests="2" failures="0" errors="0" skipped="0">
+    <properties><property name="k" value="v"/></properties>
+    <testcase name="t1"/><testcase name="t2"><system-out>noise</system-out></testcase>
+  </testsuite>
+  <testsuite name="b" tests="1" failures="1" errors="0" skipped="0">
+    <testcase name="t3"><failure message="bad"/></testcase>
+  </testsuite>
+</testsuites>""",
+        encoding="utf-8",
+    )
+    counts, error = validate_report_file(report, "junit-xml")
+    assert error is None and counts == CheckCounts(3, 2, 1, 0, 0)
+    ok, reason = green_result(counts)
+    assert ok is False and "failed" in (reason or "")

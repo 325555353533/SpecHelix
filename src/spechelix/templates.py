@@ -107,4 +107,5 @@ def config(project: str, default_track: str, adapters: list[str], created_at: st
         "created_at": created_at,
         "default_track": default_track,
         "adapters": adapters,
+        "sensitive_capabilities": [],
     }

@@ -2,6 +2,33 @@
 
 本项目遵循语义化版本；日期为 Asia/Shanghai。早期迭代记录按“基线 → 迭代一 → 迭代二 → 迭代三”保留，不删除历史缺口。
 
+## [0.3.0] — 2026-12-26（迭代二：让评审发现与轨道约束闭环）
+
+### Fixed（来自迭代一红队复评的新阻断/重要发现）
+
+- **B4 / G4（阻断）：不同变更并发 archive 同能力丢需求。** `archive` 在变更锁之外增加工作区级 `.spechelix/locks/archive.lock`（`O_CREAT|O_EXCL`，payload 含 change/pid/host/time/nonce）；不同变更的归档合并被串行化，冲突方立即得到退出码 2 的明确错误，必须等待并重新 `check`（基线 stale 后走 rebase/re-prove）。合并、`specs_before` 与写前 CAS 使用同一份 `canonical_snapshots` 字节；写回前若目标规范已变化则 CAS 拒绝且不写任何文件；失败回滚仍用同一快照。测试覆盖并发 archive、人工锁文件与注入 CAS 竞态。
+- **I5：JUnit XML 结构/汇总严格校验。** 根必须为 `<testsuite>` 或 `<testsuites>`（后者只直接包含 testsuite）；每个 suite 必须有 `tests`、`failures`、`errors` 汇总属性（`skipped` 若给出也校验），汇总必须与实际直接 `<testcase>` 分类计数一致；拒绝未知容器、嵌套 testsuite、隐藏 testcase、错误根名；只允许 `properties/system-out/system-err` 等元数据子元素。任意 suite 失败仍按实际子节点汇总判定（非绿即失败）。
+- **I7：check 重解析结构化报告并与 evidence 记录比对。** 报告哈希匹配后再解析并核对 evidence 中的 `result` 计数；只修改 evidence 的 `passed`/`exit_code`/`result`/`result_ok` 会被判 `invalid-evidence`。失败证明可合法记录无效报告（判 gate-failed）；若证据声称 pass/有结果而报告无效则判 invalid-evidence。
+- **I6：doctor 补齐归档全字段审计。** 固定 archive manifest 字段集（未知字段如 `generator_version` 报错；新归档不再写不可验证的 generator_version）；校验 `archived_at` 为带时区 ISO 时间且本地日期匹配归档目录日期、与 `archive_reverification.performed_at` 一致；校验 `acceptance_covered` 为排序唯一列表并同时与归档 delta 的活跃 AC、重验门禁的 AC 映射一致；校验 `evidence_digest` 与归档 evidence artifact 一致；对 policy_version 2 归档强制校验 `archive_reverification` 的 shape、指纹、逐门禁 archive-purpose evidence（change/gate/purpose/passed/exit/fingerprint/recorded_at/绿色 result）及门禁覆盖。旧 v0.1 归档兼容。
+- **M2：文档数字与状态校准。** 迭代一覆盖率按实际日志为 **85.00%**（非 85.03%）；README/CHANGELOG/迭代一结果更新为红队复评“未通过（A=67.3，G4 B4）”，并列出仍未关闭项由迭代二处理。
+- **附带修复：** `doctor` 不再要求 `specs/changes/archive` 目录存在（Git 不跟踪空目录，新克隆应通过）；归档 manifest 的 `archive_reverification[].evidence_path` 改为归档内相对路径。
+
+### Added / Changed
+
+- **结构化 review findings 闭环（四案共识）**：review 可选 `findings[{id,severity(blocker|major|minor),summary}]` 与 `resolves[ID]`；CLI 新增 `--finding ID:SEVERITY:SUMMARY`、`--resolve ID`（可重复）。open blocker/major 跨指纹保留并阻断 `verified`/archive；任何其他评审人的 fresh pass 不能清除；仅原评审人（trim+casefold）可在不同指纹的后续记录 resolve；同指纹 resolve、未知/重复/非原评审人 resolve、pass 新提 blocker/major 均被拒。open minor 只形成 `open-minor-findings` warning。`check --json`/`trace` 输出 findings 状态与提出/解决指纹；旧评审记录无 findings 字段兼容。模块 `src/spechelix/findings.py`。
+- **Light 契约地板**：light 不得 REMOVE 既有需求、不得增删改既有 AC；仅修改需求标题/陈述且 AC 的 ID/标题/正文逐字不变仍可用 light；新增需求仍允许 light。违规报 `track-too-low` 并提示升档。`.spechelix/config.json` 新增可选 `sensitive_capabilities`（默认 `[]`）；命中能力的变更不得用 light（即使只 ADDED）。
+- **轨道只升不降 + `retrack`**：有效轨道由 history 的 `created`/`retracked` 事件推导；手改 manifest 轨道（降档或未留历史）报 `track-history-mismatch`。新增 `spechelix retrack <id> --track standard|deep --reason "..."`，只允许提高轨道并写审计历史；轨道进入指纹，旧证据/评审 stale，须按新轨道补齐文档并重新证明/评审。
+- **Deep 双评审人分离**：deep 的 independent 与 adversarial 有效 pass 必须来自不同归一化 reviewer 名（`dual-mode-reviewer-separation`）；存在一对不同即可；同一人/大小写空白变体两条 pass 不足。仅归因约束，不认证身份。
+- 版本升至 0.3.0；新增 `tests/test_iteration2.py`、`tests/test_integrity_iter2.py`、`tests/test_findings_unit.py`；测试总数与覆盖率见 `docs/iterations/02-result.md` 和 `research/evaluation/logs/iteration2-*`。
+- SKILL/AGENTS 托管块、README、usage/architecture/limitations/SECURITY、ADR 同步；LedgerLite 旧归档仍由增强 `doctor` 校验通过（v0.1 归档 4 个、0 活跃、1 能力）。
+
+### Known Gaps（迭代二后）
+
+- RED→GREEN 同 oracle、撤实现反证、变异探针、oracle/测试冻结签核仍延后（设计分歧大，避免半成品）。
+- 身份仍为本地归因字符串：换名可绕过 findings owner/deep 双评审/自审规则；无签名或外部信任锚。
+- light 初始误选（尤其新增高风险需求）仍由作者负责，只有确定性契约地板与显式 sensitive_capabilities，无语义分类器；无 importer/迁移器/撤回命令/断电恢复日志。
+- 远端 CI 尚未运行；Windows + Python 3.12 本地实测。
+
 ## [0.2.0] — 2026-12-26（迭代一：让验证与归档可信）
 
 ### Fixed（来自首版红队阻断项）
@@ -20,7 +47,7 @@
 - **基线快照与 rebase 重叠保护（architect-b 的发现）**：`new` 保存目标规范原始字节快照 `.spechelix/changes/<id>/baseline/<cap>.md`；`rebase` 逐条比较本 delta 的 MODIFIED/REMOVED 需求与基线快照/当前规范。若他人在本变更创建后改过同一条款，rebase 拒绝并列出重叠 ID；必须并入当前文本后逐条 `--accept-overlap <REQ_ID>`（无 all 旗标）。rebase 更新基线/快照与 history；因基线映射/快照纳入输入指纹，旧证据与评审必然 stale，必须重新证明/评审；删除目标或 ADD 已存在等仍报 `delta-conflict`。
 - 新增 `baseline-snapshot-invalid`、`report` 解析错误、`result_error`、锁定错误等可操作提示；`next`/`check` 指引同步更新。
 - 指纹 schema 与 policy version 升至 2；主版本升至 0.2.0。v0.1 活跃变更的旧证据会因 policy version 变化而 stale；gates schema 1 不再被接受（升级步骤见 docs/usage.md）。
-- 新增 `src/spechelix/reporting.py`（结构化结果契约解析与绿色判定）、`tests/test_reporting.py`、`tests/test_iteration1.py`；总计 **99 项测试通过、覆盖率 85.03%、ruff 清零、build 成功**（详见 `docs/iterations/01-result.md` 与 red-team 复评）。
+- 新增 `src/spechelix/reporting.py`（结构化结果契约解析与绿色判定）、`tests/test_reporting.py`、`tests/test_iteration1.py`；总计 **99 项测试通过、覆盖率 85.00%、ruff 清零、build 成功**（详见 `docs/iterations/01-result.md` 与红队复评）。
 - 技能/AGENTS 托管块、README、使用/架构/边界/安全文档同步；LedgerLite 旧归档在增强的 `doctor` 下仍通过（4 归档、1 能力、0 活跃、0 错误）。历史归档为 v0.1 gates 产物；新建变更需使用 schema 2。
 
 ### Known Gaps（迭代一后）

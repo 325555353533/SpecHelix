@@ -105,19 +105,19 @@ def test_archive_reverification_failure_leaves_existing_canonical_untouched(tmp_
     svc = SpecHelix.init(root, project="demo", agent="generic")
     make_verified(svc, "seed", title="Seed requirement", capability="auth", track="light", req_id="FR-001")
     seed_path = cdir(root, "seed")
-    # Rename first so make_verified's original id is archived; then add a modifying light change.
+    # Modify existing acceptance criteria, so the stronger light-contract floor requires standard.
     svc.archive("seed")
     canonical = svc.ws.canonical_path("auth")
     before = canonical.read_bytes()
 
-    svc.new_change("modify-existing", "Modify existing requirement", track="light", capabilities=["auth"], author="Alice")
+    svc.new_change("modify-existing", "Modify existing requirement", track="standard", capabilities=["auth"], author="Alice")
     base = cdir(root, "modify-existing")
     flag = base / "rerun.flag"
     gate_code = (
         "from pathlib import Path\n"
         "raise SystemExit(1 if Path('.spechelix/changes/modify-existing/rerun.flag').exists() else 0)\n"
     )
-    populate_single(svc, "modify-existing", track="light", script="mod_gate.py", script_code=gate_code)
+    populate_single(svc, "modify-existing", track="standard", script="mod_gate.py", script_code=gate_code)
     (base / "specs" / "auth" / "spec.md").write_text(
         _modified_delta(
             "The system MUST reject expired sessions and MUST record the rejection.",
@@ -127,6 +127,8 @@ def test_archive_reverification_failure_leaves_existing_canonical_untouched(tmp_
     )
     set_tasks(svc, "modify-existing")
     assert svc.prove("modify-existing")["passed"] is True
+    finish_reviews(svc, "modify-existing", track="standard")
+    assert svc.check("modify-existing")[0].verified
     flag.write_text("fail", encoding="utf-8")
     with pytest.raises(ArchiveBlockedError):
         svc.archive("modify-existing")
@@ -378,8 +380,8 @@ def test_rebase_of_unrelated_added_requirement_still_requires_reproof(svc: SpecH
 def test_rebase_when_other_change_removed_the_modified_requirement(svc: SpecHelix) -> None:
     root = svc.root
     _prepare_shared_baseline(svc)
-    svc.new_change("remover", "Remove old requirement", track="light", capabilities=["auth"], author="Alice")
-    populate_single(svc, "remover", track="light", script="remover_gate.py", req_title="Placeholder")
+    svc.new_change("remover", "Remove old requirement", track="standard", capabilities=["auth"], author="Alice")
+    populate_single(svc, "remover", track="standard", script="remover_gate.py", req_title="Placeholder")
     (cdir(root, "remover") / "specs" / "auth" / "spec.md").write_text(
         "# Delta Spec: auth\n\n## ADDED Requirements\n\n"
         "### FR-002 Stateless signed sessions\n"
@@ -410,8 +412,8 @@ def test_rebase_when_other_change_removed_the_modified_requirement(svc: SpecHeli
         ),
         encoding="utf-8",
     )
-    svc.new_change("modifier", "Modify soon-removed requirement", track="light", capabilities=["auth"], author="Alice")
-    populate_single(svc, "modifier", track="light", script="other_check.py")
+    svc.new_change("modifier", "Modify soon-removed requirement", track="standard", capabilities=["auth"], author="Alice")
+    populate_single(svc, "modifier", track="standard", script="other_check.py")
     write_utf8(
         cdir(root, "modifier") / "specs" / "auth" / "spec.md",
         _modified_delta(
@@ -423,8 +425,10 @@ def test_rebase_when_other_change_removed_the_modified_requirement(svc: SpecHeli
     # script later is a source-tree change and would (correctly) stale evidence.
     set_tasks(svc, "remover")
     assert svc.prove("remover")["passed"] is True
+    finish_reviews(svc, "remover", track="standard")
     set_tasks(svc, "modifier")
     assert svc.prove("modifier")["passed"] is True
+    finish_reviews(svc, "modifier", track="standard")
     svc.archive("remover")
     # The modifier's evidence stays fresh against the unchanged code/delta, but
     # baseline drift blocks archive.
@@ -447,16 +451,16 @@ def test_rebase_when_other_change_removed_the_modified_requirement(svc: SpecHeli
 def test_cli_rebase_overlap_requires_flag_and_archive_reports_reverification(svc: SpecHelix) -> None:
     root = svc.root
     _prepare_shared_baseline(svc)
-    svc.new_change("cli-a", "Change A", track="light", capabilities=["auth"], author="Alice")
-    populate_single(svc, "cli-a", track="light")
+    svc.new_change("cli-a", "Change A", track="standard", capabilities=["auth"], author="Alice")
+    populate_single(svc, "cli-a", track="standard")
     write_utf8(
         cdir(root, "cli-a") / "specs" / "auth" / "spec.md",
         _modified_delta("The system MUST reject expired sessions and MUST invalidate refresh tokens.", "the token is invalidated"),
     )
     set_tasks(svc, "cli-a")
 
-    svc.new_change("cli-b", "Change B", track="light", capabilities=["auth"], author="Alice")
-    populate_single(svc, "cli-b", track="light", script="cli_b_gate.py")
+    svc.new_change("cli-b", "Change B", track="standard", capabilities=["auth"], author="Alice")
+    populate_single(svc, "cli-b", track="standard", script="cli_b_gate.py")
     write_utf8(
         cdir(root, "cli-b") / "specs" / "auth" / "spec.md",
         _modified_delta("The system MUST reject expired sessions and MUST record denials.", "the denial is recorded"),
@@ -464,6 +468,8 @@ def test_cli_rebase_overlap_requires_flag_and_archive_reports_reverification(svc
     set_tasks(svc, "cli-b")
     assert run_cli(root, "prove", "cli-a", "--all").returncode == 0
     assert run_cli(root, "prove", "cli-b", "--all").returncode == 0
+    finish_reviews(svc, "cli-a", track="standard")
+    finish_reviews(svc, "cli-b", track="standard")
     assert run_cli(root, "archive", "cli-a").returncode == 0
     proc = run_cli(root, "rebase", "cli-b", "--reason", "Same requirement")
     assert proc.returncode == 1
@@ -486,6 +492,7 @@ def test_cli_rebase_overlap_requires_flag_and_archive_reports_reverification(svc
     assert proc.returncode == 1
     assert json.loads(proc.stdout)["ok"] is False
     assert run_cli(root, "prove", "cli-b", "--all").returncode == 0
+    finish_reviews(svc, "cli-b", track="standard")
     proc = run_cli(root, "archive", "cli-b", "--json")
     assert proc.returncode == 0, proc.stderr
     archived = json.loads(proc.stdout)
@@ -562,21 +569,21 @@ def test_zero_exit_with_skipped_zero_or_failed_report_never_passes(tmp_path: Pat
         ),
         (
             "junit-skipped",
-            '<?xml version="1.0"?><testsuite name="s" tests="1" skipped="1"><testcase classname="c" name="t"><skipped message="not now"/></testcase></testsuite>',
+            '<?xml version="1.0"?><testsuite name="s" tests="1" failures="0" errors="0" skipped="1"><testcase classname="c" name="t"><skipped message="not now"/></testcase></testsuite>',
             "junit-xml",
             "tests.xml",
             "skipped",
         ),
         (
             "junit-zero",
-            '<?xml version="1.0"?><testsuite name="s" tests="0"></testsuite>',
+            '<?xml version="1.0"?><testsuite name="s" tests="0" failures="0" errors="0"></testsuite>',
             "junit-xml",
             "tests.xml",
             "0 checks",
         ),
         (
             "junit-failure-exit-zero",
-            '<?xml version="1.0"?><testsuite name="s" tests="1"><testcase classname="c" name="t"><failure message="boom"/></testcase></testsuite>',
+            '<?xml version="1.0"?><testsuite name="s" tests="1" failures="1" errors="0"><testcase classname="c" name="t"><failure message="boom"/></testcase></testsuite>',
             "junit-xml",
             "tests.xml",
             "failed",
@@ -616,7 +623,7 @@ def test_zero_exit_with_skipped_zero_or_failed_report_never_passes(tmp_path: Pat
     svc.new_change("junit-green", "JUnit green", track="light", capabilities=["auth"], author="Alice")
     populate_single(svc, "junit-green", track="light", script="junit_green.py")
     report_rel = "evidence/reports/tests.xml"
-    xml = '<?xml version="1.0"?><testsuites><testsuite name="s" tests="2"><testcase classname="c" name="a"/><testcase classname="c" name="b"/></testsuite></testsuites>'
+    xml = '<?xml version="1.0"?><testsuites><testsuite name="s" tests="2" failures="0" errors="0"><testcase classname="c" name="a"/><testcase classname="c" name="b"/></testsuite></testsuites>'
     (cdir(root, "junit-green") / "gates.json").write_text(
         json.dumps(
             {
