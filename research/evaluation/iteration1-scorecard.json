@@ -1,0 +1,169 @@
+{
+  "schema_version": "1.0",
+  "artifact": "SpecHelix v0.2.0（迭代一）独立复评",
+  "task_id": "task-15",
+  "round": "iteration1_v0.2.0",
+  "date": "2026-12-26",
+  "reviewer": "red-team (independent)",
+  "reviewed_commit": "6956e4d53edc709c4a756eb63f783edbf6664dcd",
+  "reviewed_short": "6956e4d",
+  "implementation_commit": "2185a4b",
+  "merge_commit": "6a2db7b",
+  "baseline_commit": "4cb013c",
+  "version": "0.2.0",
+  "rubric": {"file": "research/evaluation/RUBRIC.md", "version": "1.0", "first_version_A_gte": 60, "iteration1_requires_gates_all_pass": true, "final_target_A_gte": 70},
+  "scope": {"tracked_tree_clean_at_review": true, "environment": {"os": "Windows", "python": "3.12.10", "git": "2.55.0.windows.5"}, "note": "独立复跑与自写探针均在仓库外 D:/d盘/rt-tmp15 执行；未修改 src/tests/docs/examples 或配置；仅写报告与本 JSON，临时目录清理。"},
+  "weights_pct": {"D1": 10, "D2": 15, "D3": 15, "D4": 10, "D5": 12, "D6": 8, "D7": 10, "D8": 20},
+  "evidence_scale": {
+    "E3": {"e": 1.00, "u": 0.15, "meaning": "红队独立复跑结果一致"},
+    "E2": {"e": 0.90, "u": 0.35, "meaning": "可核验工件，未独立复跑关键行为"},
+    "E1": {"e": 0.75, "u": 0.60, "meaning": "作者自述/设计论证"},
+    "E0": {"e": 0.50, "u": 1.00, "meaning": "无据或矛盾"}
+  },
+  "formulas": {"R": "20 * sum((weight_pct/100) * s)", "A": "20 * sum((weight_pct/100) * s * e)", "U": "20 * sum((weight_pct/100) * u)"},
+  "dimensions": {
+    "D1": {"name": "意图与变更清晰度", "weight_pct": 10, "s": 4.0, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 8.0, "weighted_adjusted_points": 7.2,
+      "evidence": "brainstorm/result、ADR、README/usage/limitations 与改动对应；变更意图和边界清晰。", "gaps": ["无外部用户理解测试", "新并发/覆盖率文字表述有不准确（B4/M2）"]},
+    "D2": {"name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3.5, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 10.5, "weighted_adjusted_points": 10.5,
+      "evidence": "既有 trace 正向链、基线快照/重叠记录/history/archive manifest；独立 trace 探针通过。", "gaps": ["仍无按 AC/证据反向查询的 CLI；归档后 trace 只读文件"]},
+    "D3": {"name": "独立验证强度", "weight_pct": 15, "s": 4.0, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 12.0, "weighted_adjusted_points": 12.0,
+      "evidence": "独立复跑：skip/zero/failed/errors/非法 JSON/缺报告/报告文件篡改/归档重跑/失败规范不变/工作区变化/自审变体/超时进程树均如预期；schema1 拒收。", "gaps": ["无效/不一致 JUnit 被接受（I5）", "evidence 记录计数与报告内容不一致不检（I7）", "本地全权写可伪造（文档声明边界）"]},
+    "D4": {"name": "开发者体验与认知负担", "weight_pct": 10, "s": 3.0, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 6.0, "weighted_adjusted_points": 5.4,
+      "evidence": "统一 CLI、错误 hint、三轨；新 wheel/CLI 实跑正常。", "gaps": ["schema 2 报告配置、锁/超时增加概念负担", "仍无用户盲测/命令数耗时数据"]},
+    "D5": {"name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 3.0, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 7.2, "weighted_adjusted_points": 7.2,
+      "evidence": "同变更锁、归档重跑、受控回滚、基线快照、rebase 重叠守卫（测试套件）通过；修改型变更重跑失败时既有规范逐字节不变。", "gaps": ["B4 跨变更并发 archive 同一能力丢需求且 doctor 报 OK（G4 未过）", "崩溃遗留锁需人工；无 WAL/断电恢复"]},
+    "D6": {"name": "可扩展性与工具中立", "weight_pct": 8, "s": 2.5, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 4.0, "weighted_adjusted_points": 3.6,
+      "evidence": "AST 绝对导入全为标准库（含新增 reporting/xml）；开放 Markdown/JSON/XML；无模型/IDE 强绑定。", "gaps": ["无上游 importer", "无正式扩展 SDK/插件边界；跨执行者/跨 OS 未实测"]},
+    "D7": {"name": "可维护性与治理", "weight_pct": 10, "s": 3.0, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 6.0, "weighted_adjusted_points": 5.4,
+      "evidence": "99 测试/85.00%/ruff/clean build/wheel smoke 实测；新增锁、归档溯源、doctor 链。", "gaps": ["无 schema 1→2 迁移器（手工迁移）", "无崩溃恢复日志", "覆盖率刚过线且 README/CHANGELOG 85.03 与实测 85.00 不一致"]},
+    "D8": {"name": "落地证据与演进性", "weight_pct": 20, "s": 4.0, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 16.0, "weighted_adjusted_points": 16.0,
+      "evidence": "独立复跑 99 测试、clean build、fresh venv wheel smoke、LedgerLite 旧归档兼容、12 类负例/攻击探针、真实修复→验证闭环。", "gaps": ["仅完成迭代一，无三轮迭代与外部采用/第三方对照", "B4 仍阻断验收"]}
+  },
+  "raw_design_score_R": 69.7,
+  "evidence_discounted_score_A": 67.3,
+  "evidence_discounted_score_A_exact": 67.30,
+  "uncertainty_U": 4.52,
+  "uncertainty_U_reported": 4.5,
+  "interval_exact": [62.78, 71.82],
+  "interval_reported": [62.8, 71.8],
+  "delta_A_from_baseline": 1.5,
+  "meets_A_gte_60": true,
+  "gates": {
+    "G1": {"status": "pass", "evidence": ".spechelix 单一权威工作区；状态由工件/证据/评审派生；锁与归档均走该权威；无第二数据库/双写。", "caveats": ["并发下的权威一致性缺陷记在 G4/B4"]},
+    "G2": {"status": "pass", "evidence": "标准合法报告路径：结构报告缺失/非法/不一致、全 skip、零 run、failed/errors、报告文件篡改、schema1、自审大小写、旧证据/失败门均被独立复现拦截；archive 重跑门禁。", "caveats": ["I5 无效/不一致 JUnit 被接受", "I7 evidence 计数与报告不一致不检", "本地全权写可伪造为已知威胁模型边界"]},
+    "G3": {"status": "pass", "evidence": "运行时依赖空；AST 绝对导入全为标准库；开放 Markdown/JSON/XML；无模型/API key。", "caveats": ["本轮未做 OS 防火墙级断网；沿用静态与上轮 socket 阻断冒烟证据"]},
+    "G4": {"status": "fail", "evidence": "同变更并发锁关闭 B2（40 线程×60 任务、20 进程×20 任务均 1 成功/其余 exit2 locked；重试全成）；归档重跑/回滚通过。", "fail_reasons": ["B4：不同变更并发 archive 同一能力无项目/能力级锁或提交前 CAS；两 archive 均可成功，后写者基于旧快照覆盖前者规范（FR-001 丢失），manifest 链表面连续且 doctor ok=true", "docs/limitations L14 声称不同变更同能力并发由 stale/重叠保护处理，实测不成立"]},
+    "G5": {"status": "pass", "evidence": "无伪造测试/证据、无自封世界级/行业第一；limitations/01-result 主动列出结构化报告/本地信任/锁边界；M1 已改。", "caveats": ["limitations L14 并发保证不成立（B4）", "README L169/CHANGELOG 85.03 vs 实测/01-result 85.00（M2）", "01-result 对无效 JUnit/报告-证据不一致的表述需精确（I5/I7）"]}
+  },
+  "gates_all_pass": false,
+  "gates_passed": ["G1", "G2", "G3", "G5"],
+  "gates_failed": ["G4"],
+  "verdict": "not_accepted_iteration1",
+  "verdict_zh": "未通过迭代一验收",
+  "verdict_reasons": [
+    "A=67.3 达到首版数值线 A>=60（并较首版 +1.5），但 RUBRIC §5.4 要求 G1-G5 全部复跑通过；G4 未通过。",
+    "G4：跨变更并发 archive 同一能力可静默丢失已归档需求（FR-001），后写者覆盖前者且 doctor 仍 OK；违反并发写不静默覆盖。",
+    "最终迭代目标 A>=70 或较首版净升>=8 且门槛不回退尚未达到（当前 +1.5，G4 回退/未过）。"
+  ],
+  "previous_findings_status": {
+    "B1": {"status": "closed_for_valid_reports", "evidence": "全 skip/zero/failed/errors/不一致/额外字段/坏 JSON/缺报告/JUnit skip/failure/zero/坏 XML 均被拦；schema1 被拒", "residual": ["I5", "I7"]},
+    "B2": {"status": "closed_same_change", "evidence": "40 线程×60 任务：1 成功 59 locked，重试 60/60；20 进程×20 任务：1 成功 19 exit2 locked，重试 20/20；成功数=勾选数；锁释放；doctor 报遗留锁", "residual": ["B4 跨变更 archive 竞态"]},
+    "B3": {"status": "closed", "evidence": "状态门禁首次通过后 archive 重跑失败 exit1、规范未创建、active 保留、锁释放；清 flag 需重 prove；失败重跑已有规范逐字节不变；成功 manifest 有 archive_reverification；重跑中工作区变化被拒", "residual": []},
+    "I1": {"status": "closed", "evidence": "手写 Alice 变体（' Alice '/alice/ALICE）均 self-review-not-allowed；CLI 三者 exit2 拒绝"},
+    "I2": {"status": "core_closed_with_residual", "evidence": "title/specs_after/operations/policy_version/canonical 漂移/两归档链/第一归档 specs_after 均检出", "residual": ["I6"]},
+    "I3": {"status": "closed", "evidence": "sleep(8) timeout=1 elapsed=1.68s；gate 派生子进程树 sleep(8) elapsed=1.55s；均 timed_out=true/failed"},
+    "I4": {"status": "closed", "evidence": "嵌套被忽略工作区 file_count 3→4、改/新增源码改变 digest、archive/doctor 正常；Git 顶层 ignored/untracked 行为正常；上轮 3 个失败测试在默认环境通过", "residual": ["嵌套回退会把被忽略普通文件纳入指纹（可能误伤，需文档化）"]},
+    "M1": {"status": "closed", "evidence": "README 不再声称三轮迭代完成，改为首版+迭代一/待复评", "residual": ["M2"]}
+  },
+  "defects": [
+    {
+      "id": "B4", "severity": "blocking", "gate": "G4",
+      "title": "不同变更并发 archive 同一能力：两 archive 同时成功、丢需求且 doctor 报 OK",
+      "evidence": ["service.archive L862-864 仅按 change_id 持锁（_change_lock）；_archive_locked L878-903 读/合并 project_specs；L926-938 才读取 specs_before；L994-1001 写回；无项目/能力级锁、无提交前 CAS", "docs/limitations.md L14 声称不同变更对同一能力并发由基线 stale/重叠保护处理", "独立屏障+延迟调度实验 xrace3"],
+      "repro": "同一空 auth 规范上创建 alpha(ADD FR-001) 与 beta(ADD FR-002) 两个 light 变更；所有文件先创建后分别 prove/review，两者 verified=true。在 service.merge_delta 外包 barrier(2) 并以 0.8s 延迟 beta 返回（不改业务语义）。两线程分别 archive('alpha')/archive('beta')：两者都返回 OK；规范只剩 FR-002，FR-001 丢失；archive 目录同时有 alpha 和 beta。alpha manifest specs_before.auth=None → after=37af…；beta specs_before.auth=37af… → after=7322…（beta 的 merge 输入是旧空快照，但 specs_before 在 alpha 写完后读取）。doctor() 返回 ok=true, errors=[]。仅 barrier 无延迟变体：两者都进入 merge，Windows 上 alpha 报 raw [WinError 5] 并回滚，beta 成功（POSIX 原子 rename 会两者都成功）。",
+      "impact": "跨变更并发归档可静默丢失已归档需求并产生表面自洽的归档链，doctor 无法发现；违背 G4；limitations L14 的保证不成立。",
+      "fix": "archive 的 merge→write 段加项目/能力级互斥（按 capability 排序取锁或全局 project lock），并在写回前做当前规范哈希的 CAS：与合并基准不一致即拒绝重做；specs_before 必须从用于 merge 的同一原始字节快照计算；补两变更并发 archive 同能力的 barrier 测试（两者都保留或一个明确失败且不写入，doctor 不得对丢失报 OK）；修正文档。"
+    },
+    {
+      "id": "I5", "severity": "important", "gate": "G2 residual",
+      "title": "无效/不一致 JUnit 仍被接受并 verified",
+      "evidence": ["reporting._load_junit_xml L102-137 只 ET.parse 并 root.iter 搜任意 testcase；不检查根名，不校验 testsuite 的 tests/failures/errors/skipped 汇总属性", "独立复现见 repro"],
+      "repro": "用独立 gates schema2 + junit-xml 报告（exit 0）：(a) <testsuites><testsuite tests=\"1\" skipped=\"1\"><testcase name=\"a\"/></testsuite></testsuites> → prove passed=true, result tests_run=1/passed=1/skipped=0, check.verified=true；(b) failures=\"1\" 或 errors=\"1\" 同型同样绿；(c) <report><testcase name=\"a\"/></report>（非 JUnit 根）绿；(d) tests=\"3\" failures=\"2\" errors=\"1\" 但仅 1 个 testcase 绿。",
+      "impact": "B1 对合法标准报告关闭，但无效 JUnit（非 testsuite 根或汇总声明的 skip/failure/error 未被子节点表达）可绕过计数校验。",
+      "fix": "要求根 local-name 为 testsuite/testsuites；若声明汇总属性则必须与 testcase 逐项统计一致（tests=len(cases)、failures/errors/skipped 对应）；拒绝不一致/未知结构；补上述反例测试；或明确文档仅以子节点计票，收窄“无效 JUnit 被拒”的宣称。"
+    },
+    {
+      "id": "I6", "severity": "important", "gate": "I2 residual / G5",
+      "title": "doctor 仍未校验 archived_at、acceptance_covered、evidence_digest、generator_version、archive_reverification",
+      "evidence": ["service.doctor L1189-1190 仅检查 archived_at 是非空字符串；acceptance_covered/evidence_digest/archive_reverification/generator_version 在 doctor 中未被读取或重算", "独立篡改探针 i2_single"],
+      "repro": "archive 后逐项用合法 JSON 修改 manifest：archived_at='2000-01-01T00:00:00.000000Z'；acceptance_covered=[]；evidence_digest='0'*64；generator_version='9.9.9'；archive_reverification={'performed_at':'fake','fingerprint':'0'*64,'results':[]} → 每次 doctor().ok=true, errors=[]。核心 title/specs_after/operations/policy_version/canonical drift/chain 均可检出。",
+      "impact": "归档清单的覆盖范围、证据摘要、重跑记录可被改写而不被发现；审计完整性宣称需收窄或补齐。",
+      "fix": "doctor 重算 evidence_digest、acceptance_covered（从归档 delta/证据/评审推导），archive_reverification 与归档中 purpose=archive 证据对账；archived_at/generator_version 要么校验/受链保护，要么在 limitations 明确不保证并缩窄表述。"
+    },
+    {
+      "id": "I7", "severity": "important", "gate": "G2 residual / G5",
+      "title": "evidence 的 result/passed 与报告内容不一致时 check 不检",
+      "evidence": ["evaluation._evaluate_gate_evidence L767-794 仅验证 report.sha256 与报告文件哈希，然后对 evidence 中记录的 data.result 调 result_is_green；不重新解析报告来比对计数", "docs/limitations 与 01-result 宣称可检测报告与证据不一致"],
+      "repro": "门禁写 tests_skipped=1 的报告（exit 0）；prove 正确 passed=false。只编辑 evidence JSON 的 passed=true、result=绿色 counts、result_ok=true、result_error=null（报告文件与哈希不动）→ check.verified=true, errors=[]；报告文件仍记录 skipped=1。",
+      "impact": "本地全权写属威胁模型外，但当前实现检测不到 evidence 计数与报告内容不一致，与文档“报告与证据不一致可检”的表述冲突；会给审计误报绿。",
+      "fix": "check 时重新 validate_report_file 报告并将 derived counts 与 data.result 逐字段比较，不一致→invalid-evidence；重算 result_ok；文档精确说明仅报告文件哈希认证、不能防同时改写证据+报告。"
+    },
+    {
+      "id": "M2", "severity": "minor", "gate": "G5 docs",
+      "title": "覆盖率数字不一致：README/CHANGELOG 85.03% vs 01-result/实测 85.00%",
+      "evidence": ["README.md L169 与 CHANGELOG 写 85.03%", "docs/iterations/01-result.md L34 写 85.00%", "本轮独立 pytest（TEMP 隔离）Total coverage 85.00%"],
+      "repro": "在仓库根以 TEMP/TMP 指向仓库外可写目录运行 `python -m pytest --cov=spechelix --cov-report=term-missing -q` → 99 passed，Total coverage: 85.00%；README L169 文档数字为 85.03%。",
+      "impact": "文档数字不一致；门槛刚好达线，任何误述都影响可信度。",
+      "fix": "以一次可复跑记录统一为 85.00%（或说明差异来源）；README 的“待填红队复评”更新为本次未通过迭代一验收的结论。"
+    }
+  ],
+  "hypotheses": {
+    "H1": {"verdict": "mostly_supported", "supports": ["合法全 skip/zero/failed/errors/invalid JSON/缺报告被拦", "报告文件篡改被 invalid-evidence 检出", "失败门/旧证据/运行中变化/自审变体均阻止 verified/archive", "archive 重跑当前树；真实 LedgerLite 拦截保留"], "against": ["I5 无效/不一致 JUnit 可绿", "I7 evidence 计数与报告不一致不检", "本地全权写可伪造（文档威胁模型边界）"]},
+    "H2": {"verdict": "partially_supported", "supports": ["嵌套被忽略工作区改文件系统遍历，改/新增源码改变指纹", "Git 顶层 ignored 不误伤、新未跟踪纳入", "基线/快照进入指纹", "默认环境上轮失败 3 测试通过"], "against": ["未做大仓/多语言/二进制/增量缓存成本基准", "嵌套回退纳入被忽略普通文件（可能误伤）", "无跨平台实测"]},
+    "H3": {"verdict": "partially_supported", "supports": ["基线快照/重叠 rebase 测试", "受控回滚/重试成功", "归档重跑失败规范逐字节不变", "doctor 核心链/漂移检出"], "against": ["B4 跨变更并发 archive 丢需求且 doctor OK", "无 WAL/断电恢复；锁崩溃需人工", "I6 部分 manifest 字段不检", "无真实多进程/NFS/断电压力"]},
+    "H4": {"verdict": "partially_supported", "supports": ["三轨测试/示例", "真实独立+对抗评审先例", "wheel smoke/CLI 错误 hint", "锁冲突错误明确"], "against": ["无外部新用户盲测/命令数/耗时", "schema2 报告/锁/超时增加配置与概念负担", "未测团队评审等待"]},
+    "H5": {"verdict": "partially_supported", "supports": ["99 测试/85.00%、ruff、clean build、fresh venv wheel smoke、LedgerLite 13 tests/doctor OK/4 archives 独立复现", "M1 修复，无世界级自封"], "against": ["B4 阻断验收；limitations L14 并发保证不成立", "README/CHANGELOG 覆盖率 85.03 vs 85.00", "I5/I7 边界未披露", "未跑远端 CI；仅 Windows+3.12"]}
+  },
+  "commands": {
+    "pytest_temp_outside_repo": {"cwd": "D:/d盘/spechelix", "env": "TEMP=TMP=D:/d盘/rt-tmp15", "exit_code": 0, "result": "99 passed; Total coverage 85.00%", "counts": {"test_artifacts": 9, "test_cli": 12, "test_cli_inprocess": 8, "test_iteration1": 18, "test_proof_and_archive": 17, "test_reporting": 6, "test_service": 16, "test_specs": 13}},
+    "pytest_default_env_targeted": {"result": "previous 3 failing tests: exit 0, 3 passed"},
+    "ruff": {"exit_code": 0, "result": "All checks passed!"},
+    "build_clean_commit": {"command": "git archive 6956e4d -> clean dir; python -m build --outdir tmp", "exit_code": 0, "artifacts": [{"name": "spechelix-0.2.0-py3-none-any.whl", "bytes": 71892, "sha256_prefix": "C5840BF07697CB92"}, {"name": "spechelix-0.2.0.tar.gz", "bytes": 100344, "sha256_prefix": "6FEFB9B7F3309C59"}]},
+    "wheel_smoke": {"exit_codes": {"venv": 0, "pip_install": 0, "version": 0, "init": 0, "new": 0, "doctor": 0}, "version": "SpecHelix 0.2.0", "init_adapters": ["claude", "codex", "cursor", "generic"], "doctor": {"ok": true, "generator_version": "0.2.0", "active_changes": 1, "archived_changes": 0}},
+    "example_ledgerlite": {"unittest": "exit 0; Ran 13 tests; OK", "doctor": {"ok": true, "generator_version": "0.2.0", "active_changes": 0, "archived_changes": 4, "errors": [], "warnings": []}, "status": "1 capability, active 0, archived 4"},
+    "ast_import_scan": {"result": "all absolute imports stdlib; no third-party runtime deps", "new_stdlib": ["xml.etree.ElementTree", "socket (gethostname only)"]}
+  },
+  "independent_probes": [
+    {"id": "Q1", "name": "structured report invalid cases", "result": "blocked", "observed": "spechelix-json skipped/zero/failed/errors/inconsistent/extra/bad JSON/missing report and junit skipped/failure/zero/bad XML all prove passed=false, check verified=false, gate-failed"},
+    {"id": "Q2", "name": "schema 1 gates", "result": "rejected", "observed": "prove HelixError exit2; check invalid-gates+acceptance-not-mapped; archive blocked exit1"},
+    {"id": "Q3", "name": "report file tamper", "result": "detected", "observed": "changing counts or reformatting report → invalid-evidence/gate invalid; restore → verified true"},
+    {"id": "Q4", "name": "malformed JUnit variants", "result": "defect I5", "observed": "decl skipped/failures/errors without child, foreign root <report>, inconsistent tests attr all prove passed=true, verified=true"},
+    {"id": "Q5", "name": "evidence result/passed tamper only", "result": "defect I7", "observed": "evidence from skipped report edited to green → check.verified=true, errors=[]; report still skipped"},
+    {"id": "Q6", "name": "40 threads x 60 tasks set_task", "result": "closed B2", "observed": "1 success, 59 HelixError exit2 locked; checked=1=successes; retry → 60/60; lock absent"},
+    {"id": "Q7", "name": "20 separate processes x 20 tasks", "result": "closed B2", "observed": "1 success, 19 exit2 locked; checked=1; retry → 20/20; lock absent"},
+    {"id": "Q8", "name": "stale lock", "result": "as designed", "observed": "prove/task/review HelixError exit2 holder shown; doctor ok=true with Lock file present warning; manual remove works"},
+    {"id": "Q9", "name": "archive stateful rerun", "result": "closed B3", "observed": "flag makes archive exit1 ArchiveBlockedError, canonical absent, active retained, lock released; latest evidence purpose=archive passed=false exit1; clear+reprove+archive success; manifest archive_reverification"},
+    {"id": "Q10", "name": "archive workspace mutation", "result": "blocked", "observed": "gate writes source during archive → ArchiveBlockedError, evidence-stale/gate stale, canonical not created"},
+    {"id": "Q11", "name": "archive failure with existing canonical", "result": "blocked & byte-unchanged", "observed": "modified existing FR-001 change: gate-failed, canonical.read_bytes()==before, doctor OK after block"},
+    {"id": "Q12", "name": "I1 handwritten self-review variants", "result": "closed", "observed": "reviewer ' Alice '/alice/ALICE → self-review-not-allowed+review-required, verified=false; CLI exit2 for all"},
+    {"id": "Q13", "name": "I2 doctor tampering", "result": "core detected; I6 residual", "observed": "title/specs_after/operations/policy_version/canonical drift/second-chain/specs_before detected; archived_at/acceptance_covered/evidence_digest/generator_version/archive_reverification tamper → doctor ok"},
+    {"id": "Q14", "name": "I3 timeout", "result": "closed", "observed": "sleep(8) timeout=1 elapsed 1.68s; nested child sleep(8) elapsed 1.55s; timed_out=true, exit=null, passed=false"},
+    {"id": "Q15", "name": "I4 nested/ignored workspace", "result": "closed", "observed": "nested under git+ignored: file_count 3, edit/new source change digest, file_count 4; prove/archive/doctor OK; top-level ignored no-change / untracked change"},
+    {"id": "Q16", "name": "cross-change concurrent archive same capability", "result": "blocking B4", "observed": "barrier+0.8s scheduling delay: both archives OK, canonical only FR-002, FR-001 lost, both archive dirs, manifests chain alpha→beta, doctor ok=true errors=[]; barrier-only: both enter merge, alpha raw WinError5 rolled back, beta OK"}
+  ],
+  "iteration2_priorities": [
+    {"rank": 1, "title": "关闭 B4：归档 merge→write 的项目/能力级串行化与写前 CAS", "addresses": ["B4"], "acceptance": "两个不同变更并发 archive 同一能力时，结果必须两者需求都在规范中或一个明确失败且不写入；specs_before 来自 merge 所用同一快照；doctor 不得对丢需求报绿；补并发回归测试；修正 limitations L14。"},
+    {"rank": 2, "title": "严格 JUnit 结构校验（I5）", "addresses": ["I5"], "acceptance": "根必须 testsuite/testsuites；声明的 tests/failures/errors/skipped 汇总须与 testcase 子节点一致，否则 invalid；foreign root、declared skip/failures without children、tests 属性不匹配等负例均被拒。"},
+    {"rank": 3, "title": "报告/证据/归档元数据一致性（I6/I7）", "addresses": ["I6", "I7"], "acceptance": "check 重解析报告并逐字段比对 recorded counts（不一致→invalid-evidence）；doctor 重算 evidence_digest、acceptance_covered、archive_reverification 并与归档证据对账；archived_at/generator_version 要么校验要么文档明确不保证。"},
+    {"rank": 4, "title": "文档与数字校准（M2/B4 文档部分）", "addresses": ["M2"], "acceptance": "覆盖率统一为可复跑数字 85.00%；删除/修正 limitations L14“不同变更并发由 stale 保护”的表述；README 待填红队复评更新为本轮未通过结论；I5/I7 边界写入 limitations/usage。"},
+    {"rank": 5, "title": "迭代二功能候选（非本轮阻断）：deep 双评审不同人 + 结构化 findings；RED/变异探针；锁崩溃恢复/schema 迁移器", "addresses": ["deep 双评审同人可记录", "findings 无结构化闭环", "锁崩溃人工清理", "schema 1→2 手工迁移"], "acceptance": "任选一项做成可复跑证据并更新 limitations；不得以新增功能掩盖 B4 或提高宣称。"}
+  ],
+  "unverified": [
+    "Linux/macOS、Python 3.11/3.13 与远端 GitHub Actions 未运行",
+    "OS 防火墙/真实断网未做；仅 AST 标准库扫描（上轮 socket 阻断冒烟未在本轮重做）",
+    "大型/多语言仓库性能、超大输出、fuzz、真实断电/NFS/多主机锁未测",
+    "本轮未独立重做 rebase 重叠守卫所有分支（由通过的 99 项测试与代码审阅佐证）",
+    "外部用户/团队采用、第三方安全审计、跨组织对照不存在",
+    "三轮迭代未完成（仅迭代一）；最终 A>=70 或净升>=8 且无门槛回退未达"
+  ]
+}
