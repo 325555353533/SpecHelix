@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 from typing import Any
 
 from .errors import HelixError
-from .models import DEFAULT_TIMEOUT_SECONDS, MAX_ACTIVE_TASKS, MAX_GATES, Gate, Task
+from .models import (
+    DEFAULT_TIMEOUT_SECONDS,
+    GATES_SCHEMA_VERSION,
+    MAX_ACTIVE_TASKS,
+    MAX_GATES,
+    REPORT_FORMATS,
+    Gate,
+    Task,
+)
 from .util import GATE_ID_RE, TASK_ID_RE, strip_html_comments
 
 _TASK_LINE = re.compile(
@@ -132,8 +141,11 @@ def parse_gates_document(data: Any) -> tuple[list[Gate], list[str]]:
     for key in data:
         if key not in allowed_top:
             issues.append(f"gates.json: unknown top-level field '{key}'.")
-    if data.get("schema_version") != 1:
-        issues.append("gates.json: schema_version must be 1.")
+    if data.get("schema_version") != GATES_SCHEMA_VERSION:
+        issues.append(
+            f"gates.json: schema_version must be {GATES_SCHEMA_VERSION}. "
+            "Schema 1 exit-code-only gates are not accepted: every gate needs a structured report."
+        )
     raw_gates = data.get("gates")
     if not isinstance(raw_gates, list):
         issues.append("gates.json: 'gates' must be a list.")
@@ -144,7 +156,7 @@ def parse_gates_document(data: Any) -> tuple[list[Gate], list[str]]:
 
     gates: list[Gate] = []
     seen: set[str] = set()
-    allowed_gate = {"id", "command", "acceptance", "description", "timeout"}
+    allowed_gate = {"id", "command", "acceptance", "description", "timeout", "report"}
     for index, raw in enumerate(raw_gates):
         label = f"gates.json: gates[{index}]"
         issue_count_before = len(issues)
@@ -195,6 +207,45 @@ def parse_gates_document(data: Any) -> tuple[list[Gate], list[str]]:
         if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1 or timeout > 3600:
             issues.append(f"{label}: timeout must be an integer between 1 and 3600 seconds.")
             timeout = DEFAULT_TIMEOUT_SECONDS
+
+        report_format = ""
+        report_path = ""
+        raw_report = raw.get("report")
+        if not isinstance(raw_report, dict):
+            issues.append(
+                f"{label}: report is required; specify an object with format and path "
+                f"(supported formats: {', '.join(REPORT_FORMATS)})."
+            )
+        else:
+            for key in raw_report:
+                if key not in {"format", "path"}:
+                    issues.append(f"{label}: unknown report field '{key}'.")
+            candidate_format = raw_report.get("format")
+            if not isinstance(candidate_format, str) or candidate_format not in REPORT_FORMATS:
+                issues.append(
+                    f"{label}: report.format must be one of: {', '.join(REPORT_FORMATS)}."
+                )
+            else:
+                report_format = candidate_format
+            candidate_path = raw_report.get("path")
+            if not isinstance(candidate_path, str) or not candidate_path.strip():
+                issues.append(f"{label}: report.path must be a non-empty string.")
+            else:
+                parsed_path = PurePosixPath(candidate_path)
+                if (
+                    "\\" in candidate_path
+                    or candidate_path != candidate_path.strip()
+                    or parsed_path.is_absolute()
+                    or ".." in parsed_path.parts
+                    or len(parsed_path.parts) < 2
+                    or parsed_path.parts[0] != "evidence"
+                ):
+                    issues.append(
+                        f"{label}: report.path must be a relative POSIX path under "
+                        "'evidence/' inside the change directory (for example evidence/reports/tests.xml)."
+                    )
+                else:
+                    report_path = parsed_path.as_posix()
         if len(issues) > issue_count_before:
             # Never return a gate that has schema or validation problems: callers
             # must not execute a partially-valid command.
@@ -206,6 +257,8 @@ def parse_gates_document(data: Any) -> tuple[list[Gate], list[str]]:
                 acceptance=tuple(acceptance),
                 description=description.strip(),
                 timeout=timeout,
+                report_format=report_format,
+                report_path=report_path,
             )
         )
     return gates, issues

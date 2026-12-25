@@ -238,6 +238,14 @@ def _cmd_prove(args: argparse.Namespace) -> int:
             f"[{label}] {item['gate']}  exit={item['exit_code']}  {item['duration_ms']}ms  "
             f"fingerprint={item['fingerprint'][:12]}"
         )
+        result_counts = item.get("result")
+        if isinstance(result_counts, dict):
+            print(
+                "  checks: "
+                f"run={result_counts['tests_run']} passed={result_counts['tests_passed']} "
+                f"failed={result_counts['tests_failed']} errors={result_counts['tests_errors']} "
+                f"skipped={result_counts['tests_skipped']}"
+            )
         print(f"  evidence: {item['evidence_path']}")
         if not item["passed"]:
             print(f"  detail: {item['detail']}")
@@ -374,7 +382,10 @@ def _cmd_archive(args: argparse.Namespace) -> int:
                 }
             )
         else:
-            print(f"Archive refused for {args.change_id}: change is not verified.", file=sys.stderr)
+            print(
+                f"Archive refused for {args.change_id}: change is not verified or archive re-verification failed.",
+                file=sys.stderr,
+            )
             if hasattr(report, "errors"):
                 print("Blocking issues:", file=sys.stderr)
                 for issue in report.errors[:12]:
@@ -393,6 +404,13 @@ def _cmd_archive(args: argparse.Namespace) -> int:
             f"  {cap}: {_short_hash(result['specs_before'].get(cap))} -> "
             f"{_short_hash(result['specs_after'].get(cap))}"
         )
+    reverification = result.get("reverification") or []
+    if reverification:
+        summary = ", ".join(
+            f"{item['gate']}={'passed' if item['passed'] else 'failed'} (exit {item['exit_code']})"
+            for item in reverification
+        )
+        print(f"  re-verified on current tree: {summary}")
     print(f"  manifest: {result['archive_path']}/manifest.json")
     print("Next: spechelix doctor")
     return 0
@@ -400,11 +418,16 @@ def _cmd_archive(args: argparse.Namespace) -> int:
 
 def _cmd_rebase(args: argparse.Namespace) -> int:
     service = _load(args)
-    report = service.rebase(args.change_id, reason=args.reason)
+    report = service.rebase(
+        args.change_id, reason=args.reason, accept_overlap=args.accept_overlap
+    )
     if args.json:
         _emit_json(report.to_dict())
         return 0
     print(f"Rebased {report.id}: baseline accepted; phase={report.phase}")
+    error_codes = {issue.code for issue in report.errors}
+    if {"evidence-stale", "review-required"} & error_codes:
+        print("  Note: inputs may have changed; old evidence/reviews are stale until refreshed.")
     if report.next_steps:
         print("Next:")
         _print_steps(report.next_steps, limit=6)
@@ -515,6 +538,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("rebase", help="Explicitly accept the current canonical baseline after concurrent spec changes.")
     p.add_argument("change_id", help="Active change id.")
     p.add_argument("--reason", required=True, help="Why the delta is still valid against the new canonical spec.")
+    p.add_argument("--accept-overlap", action="append", metavar="REQ_ID", help="Explicitly accept a reviewed requirement overlap (repeat for each reported id). Required when another change modified a requirement this delta also edits/removes.")
     p.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     p.set_defaults(func=_cmd_rebase)
 

@@ -2,7 +2,7 @@
 
 > **想清楚 · 管好变更 · 证明做对** —— 一套仓库原生、证据门禁、工具中立的规格驱动开发（SDD）控制平面。
 
-**当前版本：v0.1.0（首版）** · Python ≥ 3.11 · 运行时零第三方依赖 · 离线可用 · 无遥测
+**当前版本：v0.2.0（首版 + 迭代一）** · Python ≥ 3.11 · 运行时零第三方依赖 · 离线可用 · 无遥测
 
 SpecHelix 把三股力量拧成一条可审计的交付链：
 
@@ -10,7 +10,7 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 - **Flow（管规格与变更）**：融合 Spec Kit 的宪章/规格/计划/任务生命周期与 OpenSpec 的提案/增量/归档；
 - **Proof（证明做对）**：无 LLM 的确定性内核校验追溯、真实运行验证门、将证据与当前输入指纹绑定，并阻断自评与过期证据。
 
-> 准确边界：这是一套**可运行、可审计、有严格测试与三轮迭代过程**的首版工程基线，不是已被外部认证的“行业第一”。红队按预注册量表给五案设计评分均低于 45 分入围线；A《规格契约流水线》以 44.4 分成为**条件性主线**，不是“正式通过”。详见 [ADR-0001](docs/decisions/0001-select-spec-contract-pipeline.md) 与 [五案独立评分](research/evaluation/SCORES.md)。
+> 准确边界：这是一套**可运行、可审计、有严格测试与真实评审/迭代证据**的工程基线（首版评审未通过，迭代一修复后待复评），不是已被外部认证的“行业第一”。红队按预注册量表给五案设计评分均低于 45 分入围线；A《规格契约流水线》以 44.4 分成为**条件性主线**，不是“正式通过”。红队首版评审判定未通过（A=65.8 但 G2/G4 未过），迭代一直接修复其阻断项；结果待独立复评。详见 [ADR-0001](docs/decisions/0001-select-spec-contract-pipeline.md)、[五案独立评分](research/evaluation/SCORES.md) 与 [首版红队评审](research/evaluation/baseline-red-team-review.md)。
 
 ## 为什么不是把三套命令都装上？
 
@@ -30,11 +30,14 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 - **单一权威源**：`.spechelix/` 内的宪章、规范主文件、变更、证据、评审、归档都是开放的 Markdown/JSON。
 - **需求→验收→任务→门禁→证据链**：稳定需求 ID 与 AC ID；`MODIFIED` 全量替换、`REMOVED` 说明理由；全局唯一性与覆盖校验。
 - **风险自适应三轨**：`light` / `standard` / `deep` 共享同一状态机与证据语义，按风险缩放文档与评审强度。
-- **真实证据而非自述**：`prove` 执行真实命令，记录退出码、耗时、stdout/stderr 摘要与尾部、Git 快照和输入指纹；运行中输入被改动则该次失败。
-- **输入变即过期**：源码、测试、宪章、提案、设计、增量规格、门禁定义或轨道变化后，旧证据与旧评审自动 stale；任务勾选与证据文件本身不误伤。
+- **真实证据而非自述**：`prove` 执行真实命令，记录退出码、耗时、stdout/stderr 摘要与尾部、Git 快照、输入指纹与结构化检查计数；运行中输入被改动则该次失败。
+- **结构化结果契约（gates schema 2）**：每个门必须写 JUnit XML 或 `spechelix-json` 报告；退出码为 0 但 skipped>0、run=0、failed/errors>0、报告缺失或被篡改，一律不算通过。报告先删后跑，旧报告无法复用。
+- **归档当前树重跑**：`archive` 不仅检查已有证据，还会持锁删除旧报告并在当前代码树上重跑全部 gates；任一门失败或运行中工作区改变，归档被拒且规范字节不变。重跑结果写入归档 manifest。
+- **输入变即过期**：源码、测试、宪章、提案、设计、增量规格、门禁定义、已接受基线/快照或轨道变化后，旧证据与旧评审自动 stale；任务勾选与证据文件本身不误伤。rebase 后必须重新证明与评审。
 - **非作者评审**：standard 需 independent pass，deep 另需 adversarial pass；作者自评被拒，未关闭的 `changes-requested` 阻断。
-- **Brownfield 并发保护**：规范基线哈希；其他变更先归档会造成 `baseline-stale`，必须显式 `rebase --reason` 后重新评估；delta 与当前规范冲突会被拒绝。
-- **安全归档与审计**：归档写入合并前后规范哈希、证据摘要、artifact 哈希清单；受控失败时回滚规范与目录；`doctor` 检测归档被篡改/缺失。
+- **Brownfield 并发保护**：创建变更时保存目标规范基线快照；其他变更先归档会造成 `baseline-stale`。若本变更 MODIFY/REMOVE 的条款已被别人修改，`rebase` 拒绝并列出重叠 ID，必须把当前文本并入 delta 后逐条 `--accept-overlap <ID>`；没有“全部接受”旗标，rebase 后旧证据/评审失效。纯 ADDED 不相关需求无需重叠旗标，但仍需重新举证。
+- **单写者锁**：`prove`/`review`/`task`/`rebase`/`archive` 对同一变更持有 `O_EXCL` 本地锁；并发写入得到明确的 locked 错误而非静默丢更新；崩溃遗留锁由 `doctor` 提示人工清理，不自动抢锁。
+- **安全归档与审计**：归档记录合并前后规范哈希、证据摘要、artifact 哈希、重跑记录；受控失败时回滚规范与目录；`doctor` 检查归档 artifact、manifest 元数据（与归档 `change.json` 对账）、操作/策略版本、跨归档能力链及当前规范是否偏离最新归档。
 - **工具中立与低负担**：一条 CLI + 一份 Agent 技能 + `AGENTS.md` 托管块；可选 Claude/Codex/Cursor 薄适配；CLI 全 `--json`、退出码 0/1/2。
 - **零遥测、零联网、零自动升级**；不锁定模型或 IDE。
 
@@ -68,6 +71,24 @@ spechelix archive add-login
 spechelix doctor
 ```
 
+`gates.json`（v0.2，schema 2 必填）必须为每个门声明结构化报告，例如：
+
+```json
+{
+  "schema_version": 2,
+  "gates": [
+    {
+      "id": "tests",
+      "command": "python -m pytest -q --junitxml=.spechelix/changes/add-login/evidence/reports/tests.xml",
+      "acceptance": ["AC-001.1"],
+      "report": {"format": "junit-xml", "path": "evidence/reports/tests.xml"}
+    }
+  ]
+}
+```
+
+非 pytest 项目可使用 `report.format = "spechelix-json"` 写入小 JSON 计数信封；不能用“包一层脚本就算 1 个 check”的方式掩盖多测试套件的 skip。精确格式与边界见 [使用手册](docs/usage.md)。
+
 > Windows 下 `.\.venv\Scripts\spechelix` 可直接调用；Linux/macOS 用 `.venv/bin/spechelix`。详细语法、三轨规则、JSON 契约、并发与故障排查见 [使用手册](docs/usage.md)。
 
 ### 一个真实的最小闭环
@@ -98,7 +119,7 @@ spechelix doctor
 | `standard` | 常规功能/行为变更 | 备选章节 + design（Approach/Risks/Verification Strategy） | 非作者 fresh `independent` pass |
 | `deep` | 认证/支付/隐私、数据迁移/丢失、公共契约、跨切面架构、大重构、不变量变化 | + Non-Goals、Rollback | 非作者 fresh `independent` + `adversarial` pass |
 
-所有轨道都必须有真实 delta、AC、任务映射与至少一个当前通过的门禁；轻量不等于免测试。详见 [docs/architecture.md](docs/architecture.md) 与 [docs/usage.md](docs/usage.md)。
+所有轨道都必须有真实 delta、AC、任务映射与至少一个带绿色结构化报告的当前门禁；轻量不等于免测试。详见 [docs/architecture.md](docs/architecture.md) 与 [docs/usage.md](docs/usage.md)。
 
 ## 五套方案、独立评分与条件性选择
 
@@ -120,10 +141,10 @@ A−B 仅 0.75，远小于不确定度阈值 16.97，**未显著领先**。主�
 
 | 阶段 | 主题 | 关键变化（摘要） | 证据 |
 |---|---|---|---|
-| 首版 v0.1.0 | 可运行纵切 | 零依赖内核、三轨、证据指纹、非作者评审、并发基线、回滚、75 项测试 | [首版实测](research/evaluation/baseline-evidence.md)（待填/见文件） |
-| 迭代一 | 即将规划 | 依据首版红队报告与头脑风暴确定 | 待填 |
-| 迭代二 | 即将规划 | 待填 | 待填 |
-| 迭代三 | 即将规划 | 待填 | 待填 |
+| 首版 v0.1.0 | 可运行纵切 | 零依赖内核、三轨、证据指纹、非作者评审、并发基线、回滚、75 项测试；红队评审：A=65.8 但 G2/G4 未过，**未通过** | [首版实测](research/evaluation/baseline-evidence.md) · [红队首版评审](research/evaluation/baseline-red-team-review.md) |
+| 迭代一 v0.2.0 | 让验证与归档可信 | gates schema 2 结构化结果报告（skip/零测试不算过）、归档当前树重跑、基线快照/rebase 重叠保护、单写者锁、timeout 杀进程树、doctor 归档溯源链、自审大小写归一；99 项测试 | [头脑风暴](docs/iterations/01-brainstorm.md) · [迭代一结果](docs/iterations/01-result.md)（待填红队复评） |
+| 迭代二 v0.3.0 | 即将规划 | 依据迭代一证据与红队复评确定 | 待填 |
+| 迭代三 v0.4.0 | 即将规划 | 待填 | 待填 |
 
 > 每一轮的结果只在其证据范围内有效；未达的里程碑会如实标注。测试全绿、覆盖率、内部自评都不等于“世界级”；外部采用/行业对照尚不存在。
 
@@ -145,18 +166,20 @@ spechelix/
 ## 工程与质量
 
 - **运行时**：Python ≥ 3.11，零第三方依赖；无网络/遥测/自动升级。
-- **首版测试**：75 项 pytest 通过；覆盖率 **86.71%**（门槛 85%）；`ruff check src tests` 通过。原始输出与命令见 [`research/evaluation/baseline-evidence.md`](research/evaluation/baseline-evidence.md)。
+- **当前测试（v0.2.0）**：99 项 pytest 通过；覆盖率 **85.03%**（门槛 85%）；`ruff check src tests` 通过。原始输出见 [`research/evaluation/logs/`](research/evaluation/logs/) 与迭代一结果文档。
 - **开发工具**（仅 dev extra）：pytest、pytest-cov、ruff、build。
-- **测试面**：规格解析/合并、工件/门禁、三轨生命周期、失败/超时/运行中变更、自审与评审失效、并发 stale→rebase/冲突、归档回滚、doctor 完整性、CLI 子进程与进程内路径。
+- **测试面**：规格解析/合并、工件/门禁 schema 2 与结果报告、三轨生命周期、失败/超时/运行中变更、skip/zero tests、自审大小写变体、评审失效、基线快照/重叠 rebase/冲突、单写者锁与 40 线程并发冲突、归档重跑与回滚、doctor 元数据/能力链/漂移、CLI 子进程与进程内路径。
 - **CI**：GitHub Actions 配置覆盖 Ubuntu/Windows × Python 3.11/3.12/3.13、lint、覆盖率、构建、轮子安装 smoke；**本地未运行远端 Actions**，首次远端运行前不应称跨平台全绿。
 - **依赖/许可**：原创代码 MIT；无上游代码打包；见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
 ## 已知边界（请先读）
 
-- `prove` 证明命令在当前输入上退出 0，**不证明测试 oracle 正确、需求完整或实现先红后绿**；这些靠独立/对抗评审与后续迭代补强。
+- `prove` 证明命令在当前输入上退出 0 且结构化报告绿色，**仍不证明测试 oracle 正确、需求完整或实现先红后绿**；LedgerLite 的独立评审已给出一次“13 tests 全绿却违反 AC”的真实案例。独立/对抗评审与后续迭代补强这一层。
 - 本地证据/评审/归档哈希是**防误用与防意外损坏**，不是抗拥有全仓库写权限者的外部公证；强信任须受保护分支、CI 重跑与身份隔离。
-- 全仓指纹在超大仓库可能昂贵；门禁输出全量读入内存后仅落盘尾部；无增量缓存。
-- v0.1 无上游导入器、自动风险分类、撤回命令、RED/GREEN 同 oracle、变异探针、schema 迁移器、进程锁/断电日志。
+- 全仓指纹在超大仓库可能昂贵；门禁输出全量读入内存后仅落盘尾部；无增量缓存。锁是本地单写者锁，不是跨主机分布式锁；崩溃遗留锁需人工移除。
+- v0.2 无上游导入器、自动风险分类/降档锁、撤回命令、RED/GREEN 同 oracle、变异探针、结构化 findings 闭环、schema 迁移器、断电恢复日志。
+- 旧 gates schema 1 不再被接受；升级迁移见 [`docs/usage.md`](docs/usage.md)，历史归档仍可读并由 `doctor` 校验。
+- 测试临时目录可能位于被父 `.gitignore` 忽略的路径；指纹只在工作区为 Git 顶层时使用 `git ls-files`，嵌套工作区改用确定性文件系统遍历（已修复并测试）。
 - 完整清单与威胁模型：[`docs/limitations.md`](docs/limitations.md)、[`SECURITY.md`](SECURITY.md)。
 
 ## 参与贡献

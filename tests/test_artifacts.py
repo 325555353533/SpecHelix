@@ -95,39 +95,76 @@ def test_set_task_checkbox_preserves_crlf_and_other_content() -> None:
 
 def test_parse_gates_document_valid_and_schema_errors() -> None:
     good = {
-        "schema_version": 1,
+        "schema_version": 2,
         "gates": [
-            {"id": "tests", "command": "python -m pytest -q", "acceptance": ["AC-001.1"]},
-            {"id": "lint", "command": "ruff check .", "acceptance": ["AC-001.2"], "description": "Lint", "timeout": 30},
+            {
+                "id": "tests",
+                "command": "python -m pytest -q --junitxml=.spechelix/changes/c/evidence/reports/tests.xml",
+                "acceptance": ["AC-001.1"],
+                "report": {"format": "junit-xml", "path": "evidence/reports/tests.xml"},
+            },
+            {
+                "id": "lint",
+                "command": "python lint_gate.py",
+                "acceptance": ["AC-001.2"],
+                "description": "Lint",
+                "timeout": 30,
+                "report": {"format": "spechelix-json", "path": "evidence/reports/lint.json"},
+            },
         ],
     }
     gates, issues = parse_gates_document(good)
     assert issues == []
     assert [g.id for g in gates] == ["tests", "lint"]
     assert gates[1].timeout == 30 and gates[1].description == "Lint"
+    assert gates[0].report_format == "junit-xml" and gates[0].report_path == "evidence/reports/tests.xml"
+    assert gates[1].report_format == "spechelix-json" and gates[1].report_path == "evidence/reports/lint.json"
 
     bad = {
-        "schema_version": 2,
+        "schema_version": 1,
         "unexpected": True,
         "gates": [
             "not an object",
-            {"id": "tests", "command": "x", "acceptance": ["AC-1"], "extra": 1},
-            {"id": "tests", "command": "y", "acceptance": ["AC-1"]},
-            {"id": "bad id", "command": "y", "acceptance": ["AC-1"]},
-            {"id": "empty", "command": "  ", "acceptance": ["AC-1"]},
-            {"id": "noac", "command": "x", "acceptance": []},
-            {"id": "dupac", "command": "x", "acceptance": ["AC-1", "AC-1"]},
-            {"id": "bools", "command": "x", "acceptance": ["AC-1"], "timeout": True},
-            {"id": "okay", "command": "echo ok", "acceptance": ["AC-2"]},
+            {"id": "tests", "command": "x", "acceptance": ["AC-1"], "extra": 1, "report": {"format": "spechelix-json", "path": "evidence/reports/t.json"}},
+            {"id": "tests", "command": "y", "acceptance": ["AC-1"], "report": {"format": "spechelix-json", "path": "evidence/reports/t.json"}},
+            {"id": "bad id", "command": "y", "acceptance": ["AC-1"], "report": {"format": "spechelix-json", "path": "evidence/reports/t.json"}},
+            {"id": "empty", "command": "  ", "acceptance": ["AC-1"], "report": {"format": "spechelix-json", "path": "evidence/reports/t.json"}},
+            {"id": "noac", "command": "x", "acceptance": [], "report": {"format": "spechelix-json", "path": "evidence/reports/t.json"}},
+            {"id": "dupac", "command": "x", "acceptance": ["AC-1", "AC-1"], "report": {"format": "spechelix-json", "path": "evidence/reports/t.json"}},
+            {"id": "bools", "command": "x", "acceptance": ["AC-1"], "timeout": True, "report": {"format": "spechelix-json", "path": "evidence/reports/t.json"}},
+            {"id": "noreport", "command": "x", "acceptance": ["AC-1"]},
+            {"id": "badfmt", "command": "x", "acceptance": ["AC-1"], "report": {"format": "xml", "path": "evidence/reports/x.xml"}},
+            {"id": "badpath", "command": "x", "acceptance": ["AC-1"], "report": {"format": "junit-xml", "path": "../outside.xml"}},
+            {"id": "outside-evidence", "command": "x", "acceptance": ["AC-1"], "report": {"format": "junit-xml", "path": "reports/x.xml"}},
+            {"id": "reportextra", "command": "x", "acceptance": ["AC-1"], "report": {"format": "junit-xml", "path": "evidence/reports/x.xml", "extra": True}},
+            {"id": "okay", "command": "echo ok", "acceptance": ["AC-2"], "report": {"format": "spechelix-json", "path": "evidence/reports/okay.json"}},
         ],
     }
     gates, issues = parse_gates_document(bad)
     joined = "\n".join(issues).lower()
-    for needle in ("unknown top-level", "schema_version", "unknown field", "duplicate gate id", "command", "acceptance", "timeout"):
+    for needle in (
+        "unknown top-level",
+        "schema_version must be 2",
+        "unknown field",
+        "duplicate gate id",
+        "command",
+        "acceptance",
+        "timeout",
+        "report is required",
+        "report.format",
+        "report.path",
+        "unknown report field",
+    ):
         assert needle.lower() in joined, (needle, issues)
     assert [g.id for g in gates] == ["okay"]
     assert parse_gates_document([]) == ([], ["gates.json must be a JSON object."])
-    assert parse_gates_document({"schema_version": 1, "gates": "no"})[1]
+    assert parse_gates_document({"schema_version": 2, "gates": "no"})[1]
+    legacy = parse_gates_document(
+        {"schema_version": 1, "gates": [{"id": "tests", "command": "true", "acceptance": ["AC-1"]}]}
+    )
+    assert legacy[0] == []
+    assert any("schema_version must be 2" in issue for issue in legacy[1])
+    assert any("report is required" in issue for issue in legacy[1])
 
 
 def test_templates_do_not_create_phantom_requirements_after_fill_instructions() -> None:
@@ -151,7 +188,7 @@ def test_templates_do_not_create_phantom_requirements_after_fill_instructions() 
             for heading in ("approach", "risks", "verification strategy"):
                 assert heading in dsections
             assert ("rollback" in dsections) is (track == "deep")
-    assert json.loads(gates_json()) == {"schema_version": 1, "gates": []}
+    assert json.loads(gates_json()) == {"schema_version": 2, "gates": []}
     skill = skill_markdown()
     assert skill.startswith("---\nname: spechelix\n")
     assert "spechelix prove" in skill and "spechelix review" in skill

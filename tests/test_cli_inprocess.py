@@ -265,7 +265,19 @@ def test_trace_removed_requirement_and_taskless_requirement_branches(
     cmd = command_for("checks_remove.py")
     (root / "checks_remove.py").write_text("print('ok')\n", encoding="utf-8")
     (base / "gates.json").write_text(
-        json.dumps({"schema_version": 1, "gates": [{"id": "tests", "command": cmd, "acceptance": ["AC-010.1"]}]}),
+        json.dumps(
+            {
+                "schema_version": 2,
+                "gates": [
+                    {
+                        "id": "tests",
+                        "command": cmd,
+                        "acceptance": ["AC-010.1"],
+                        "report": {"format": "spechelix-json", "path": "evidence/reports/tests.json"},
+                    }
+                ],
+            }
+        ),
         encoding="utf-8",
     )
     # Trace shows a REMOVED requirement with no acceptance and no tasks.

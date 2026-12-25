@@ -169,7 +169,12 @@ def test_proof_fails_when_gate_mutates_workspace_and_when_it_times_out(svc: Spec
         script="slow.py",
         script_code="import time\ntime.sleep(5)\nprint('too late')\n",
     )
+    import time as _time
+
+    started = _time.monotonic()
     result = svc.prove("slow", timeout=1)
+    elapsed = _time.monotonic() - started
+    assert elapsed < 4.0, f"timeout should terminate the process tree promptly, took {elapsed:.1f}s"
     assert result["passed"] is False
     item = result["results"][0]
     assert item["timed_out"] is True
@@ -189,12 +194,24 @@ def test_prove_requires_valid_gate_selection_and_mapping(svc: SpecHelix) -> None
         svc.prove("select", timeout=0)
     gates_path = cdir(svc.root, "select") / "gates.json"
     gates_path.write_text(
-        json.dumps({"schema_version": 1, "gates": [{"id": "tests", "command": "echo hi", "acceptance": ["AC-999.1"]}]}),
+        json.dumps(
+            {
+                "schema_version": 2,
+                "gates": [
+                    {
+                        "id": "tests",
+                        "command": "echo hi",
+                        "acceptance": ["AC-999.1"],
+                        "report": {"format": "spechelix-json", "path": "evidence/reports/tests.json"},
+                    }
+                ],
+            }
+        ),
         encoding="utf-8",
     )
     with pytest.raises(HelixError, match="not in this change"):
         svc.prove("select")
-    gates_path.write_text(json.dumps({"schema_version": 1, "gates": []}), encoding="utf-8")
+    gates_path.write_text(json.dumps({"schema_version": 2, "gates": []}), encoding="utf-8")
     with pytest.raises(HelixError, match="No verification gates"):
         svc.prove("select")
     with pytest.raises(HelixError, match="Unknown active change"):
@@ -318,10 +335,17 @@ def test_second_change_goes_stale_then_rebase_allows_clean_merge(svc: SpecHelix)
         svc.rebase("second", reason="   ")
     report = svc.rebase("second", reason="FR-002 is independent of FR-001 and remains satisfied.")
     assert report.baseline_stale is False
-    assert report.verified, [issue.to_dict() for issue in report.errors]
+    # Accepting a new baseline changes the fingerprint: old proof and review are stale.
+    assert not report.verified
+    assert "evidence-stale" in _codes(report) and "review-required" in _codes(report)
+    with pytest.raises(ArchiveBlockedError):
+        svc.archive("second")
     manifest = json.loads((cdir(root, "second") / "change.json").read_text(encoding="utf-8"))
     assert manifest["history"][-1]["event"] == "rebased"
     assert "FR-002" in manifest["history"][-1]["reason"]
+    assert svc.prove("second")["passed"] is True
+    finish_reviews(svc, "second", track="standard")
+    assert svc.check("second")[0].verified
     result = svc.archive("second")
     spec_text = canonical.read_text(encoding="utf-8")
     assert "FR-001" in spec_text and "FR-002" in spec_text

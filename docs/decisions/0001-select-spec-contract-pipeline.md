@@ -71,3 +71,15 @@
 - 红队建议：`team/red-team-options.md`
 - 预注册量表：`research/evaluation/RUBRIC.md` v1.0
 - 首版实测与迭代：`docs/iterations/`、`research/evaluation/`（后续红队复评）
+
+## 7. 迭代一后的实施更新（2026-12-26）
+
+首版 red-team 独立评审（commit `4cb013c`）判定 **未通过**：A=65.8±4.5 达到数值线，但 G2（全 skip 门禁仍通过）、G4（同变更并发写丢更新）未过，另有 doctor 元数据/漂移检测不足、自审大小写变体、超时未及时杀子进程树等发现。迭代一按 `docs/iterations/01-brainstorm.md` 的取舍实现 v0.2.0：
+
+- **已关闭** ADR 中记录的“archive 不重跑”缺口：归档持锁在当前树重跑全部 gates，并重验结构化报告；失败则规范不变。
+- **已关闭** 同变更并发写缺口：本地 `O_EXCL` 单写锁 + 冲突显式报错 + doctor 遗留锁提示；40 线程测试无静默丢更新。
+- **已补齐** B 的 Brownfield 发现：基线快照、rebase 重叠检测与逐条显式接受、rebase 后旧证据/评审 stale；取代 v0.1 “只换 baseline 哈希”的做法。
+- **已修复** 全 skip/零测试通过问题：gates schema 2 强制结构化报告；纯退出码不再被接受。v0.1 活跃变更需按 docs/usage.md 升级 gates 并重证；历史归档仍可读。
+- **已修复** 自审 trim/casefold 绕过、归档元数据/规范漂移审计、timeout 进程树回收、嵌套工作区指纹与 README 过度表述。
+
+本 ADR 的“条件性主线”性质不变：是否达到首版/本轮验收门槛，以 red-team 基于 v0.2 证据的独立复评为准；本文不自行宣布通过。
