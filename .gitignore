@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+dist/
+build/
+
+# SpecHelix runtime byproducts (keep real project artifacts tracked in examples)
+.spike-tmp/
+*.tmp
+
+# Research clones are evidence working trees, not vendored source
+research/_repos/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
