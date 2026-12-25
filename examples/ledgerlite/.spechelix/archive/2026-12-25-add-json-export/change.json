@@ -1,0 +1,19 @@
+{
+  "author": "Example Author",
+  "baseline": {
+    "ledger": "4fcf34b89295b1842c35a3b67a9c181ed723ddf0160a864d2105c77c01a56492"
+  },
+  "created_at": "2026-12-25T15:14:55Z",
+  "history": [
+    {
+      "at": "2026-12-25T15:14:55Z",
+      "author": "Example Author",
+      "event": "created",
+      "track": "deep"
+    }
+  ],
+  "id": "add-json-export",
+  "schema_version": 1,
+  "title": "Add versioned ledger JSON export and import",
+  "track": "deep"
+}

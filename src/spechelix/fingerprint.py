@@ -1,0 +1,244 @@
+"""Deterministic workspace fingerprints used to bind evidence to current inputs.
+
+Evidence from ``prove`` or ``review`` is valid only while the digest below is
+unchanged. The digest covers the constitution, the change's proposal, design,
+delta specs and gates, plus the project's source tree. Task checkboxes are
+intentionally excluded so marking a task done does not invalidate test evidence.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .models import ChangeManifest
+
+FINGERPRINT_SCHEMA_VERSION = 1
+POLICY_VERSION = 1
+
+_EXCLUDED_DIRS = {
+    ".git",
+    ".spechelix",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "env",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    "dist",
+    "build",
+    "coverage",
+    "htmlcov",
+    "target",
+    ".next",
+    ".nuxt",
+    ".idea",
+    ".vscode",
+}
+_EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
+_GIT_TIMEOUT = 20
+
+
+@dataclass(frozen=True, slots=True)
+class Fingerprint:
+    digest: str
+    code_digest: str
+    file_count: int
+    track: str
+    git: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": FINGERPRINT_SCHEMA_VERSION,
+            "digest": self.digest,
+            "code_digest": self.code_digest,
+            "file_count": self.file_count,
+            "track": self.track,
+            "git": self.git,
+        }
+
+
+def _run_git(root: Path, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> subprocess.CompletedProcess[bytes] | None:
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        return subprocess.run(
+            [git, "-C", str(root), *args],
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _is_git_repo(root: Path) -> bool:
+    if shutil.which("git") is None:
+        return False
+    result = _run_git(root, ["rev-parse", "--is-inside-work-tree"])
+    return bool(result and result.returncode == 0 and result.stdout.strip() == b"true")
+
+
+def list_source_files(root: Path) -> list[str]:
+    """List source files relative to *root* as sorted POSIX paths.
+
+    Git-aware when available: tracked + untracked non-ignored files. Falls back
+    to a deterministic directory walk outside git. ``.spechelix`` and common
+    build/VCS directories are always excluded.
+    """
+
+    root = root.resolve()
+    paths: list[str] = []
+    if _is_git_repo(root):
+        result = _run_git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        if result is not None and result.returncode == 0:
+            for raw in result.stdout.split(b"\0"):
+                if not raw:
+                    continue
+                rel = raw.decode("utf-8", errors="surrogateescape").replace("\\", "/")
+                if rel == ".spechelix" or rel.startswith(".spechelix/"):
+                    continue
+                if rel == ".git" or rel.startswith(".git/"):
+                    continue
+                absolute = root / rel
+                if absolute.is_file() or absolute.is_symlink():
+                    paths.append(rel)
+            return sorted(set(paths))
+
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        dirnames[:] = sorted(
+            name
+            for name in dirnames
+            if name not in _EXCLUDED_DIRS and not (Path(dirpath) / name).is_symlink()
+        )
+        for filename in filenames:
+            absolute = Path(dirpath) / filename
+            if absolute.suffix.lower() in _EXCLUDED_SUFFIXES:
+                continue
+            if not absolute.is_file() and not absolute.is_symlink():
+                continue
+            paths.append(absolute.relative_to(root).as_posix())
+    return sorted(set(paths))
+
+
+def _hash_file_for_fingerprint(path: Path) -> str:
+    digest = hashlib.sha256()
+    if path.is_symlink():
+        digest.update(b"symlink\0")
+        digest.update(os.readlink(path).encode("utf-8", errors="surrogateescape"))
+        return digest.hexdigest()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 128), b""):
+                digest.update(chunk)
+    except FileNotFoundError:
+        digest.update(b"missing")
+    return digest.hexdigest()
+
+
+def hash_source_tree(root: Path) -> tuple[str, int]:
+    """Return ``(digest, file_count)`` for the current source tree."""
+
+    root = root.resolve()
+    digest = hashlib.sha256()
+    files = list_source_files(root)
+    for rel in files:
+        digest.update(rel.encode("utf-8", errors="surrogateescape"))
+        digest.update(b"\0")
+        digest.update(_hash_file_for_fingerprint(root / rel).encode("ascii"))
+        digest.update(b"\0")
+    return digest.hexdigest(), len(files)
+
+
+def git_snapshot(root: Path) -> dict[str, Any]:
+    """Best-effort git metadata for audit evidence; never required for correctness."""
+
+    snapshot: dict[str, Any] = {
+        "is_repo": False,
+        "head": None,
+        "branch": None,
+        "dirty": None,
+        "changed_files": [],
+    }
+    if not _is_git_repo(root):
+        return snapshot
+    snapshot["is_repo"] = True
+    head = _run_git(root, ["rev-parse", "HEAD"])
+    if head is not None and head.returncode == 0:
+        snapshot["head"] = head.stdout.decode("utf-8", errors="replace").strip() or None
+    branch = _run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
+    if branch is not None and branch.returncode == 0:
+        snapshot["branch"] = branch.stdout.decode("utf-8", errors="replace").strip() or None
+    status = _run_git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+    if status is not None and status.returncode == 0:
+        entries = [part for part in status.stdout.split(b"\0") if part]
+        changed: list[str] = []
+        index = 0
+        while index < len(entries):
+            entry = entries[index].decode("utf-8", errors="replace")
+            index += 1
+            if not entry:
+                continue
+            # Rename/copy entries are "XY old\0new\0" in porcelain -z.
+            if len(entry) >= 3 and entry[2] in {" ", "\t"}:
+                pass
+            changed.append(entry)
+            if len(entry) >= 3 and entry[0] in {"R", "C"}:
+                index += 1
+        snapshot["changed_files"] = changed[:200]
+        snapshot["dirty"] = bool(changed)
+    return snapshot
+
+
+def _file_sha(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def compute_fingerprint(root: Path, change_dir: Path, manifest: ChangeManifest) -> Fingerprint:
+    """Compute the freshness fingerprint for *change_dir* in *root*."""
+
+    root = root.resolve()
+    change_dir = change_dir.resolve()
+    code_digest, file_count = hash_source_tree(root)
+
+    specs_dir = change_dir / "specs"
+    spec_entries: list[dict[str, Any]] = []
+    if specs_dir.is_dir():
+        for file in sorted(path for path in specs_dir.rglob("*") if path.is_file()):
+            rel = file.relative_to(change_dir).as_posix()
+            spec_entries.append({"path": rel, "sha256": _file_sha(file)})
+
+    payload: dict[str, Any] = {
+        "schema_version": FINGERPRINT_SCHEMA_VERSION,
+        "policy_version": POLICY_VERSION,
+        "track": manifest.track,
+        "constitution_sha256": _file_sha(root / ".spechelix" / "constitution.md"),
+        "proposal_sha256": _file_sha(change_dir / "proposal.md"),
+        "design_sha256": _file_sha(change_dir / "design.md"),
+        "gates_sha256": _file_sha(change_dir / "gates.json"),
+        "specs": spec_entries,
+        "code_digest": code_digest,
+        "file_count": file_count,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    digest = hashlib.sha256(encoded).hexdigest()
+    return Fingerprint(
+        digest=digest,
+        code_digest=code_digest,
+        file_count=file_count,
+        track=manifest.track,
+        git=git_snapshot(root),
+    )

@@ -1,0 +1,19 @@
+{
+  "author": "Example Author",
+  "baseline": {
+    "ledger": "a98948cc448b575c246d004ea3fb93c75c246d38df3285d47224f124daa8a30e"
+  },
+  "created_at": "2026-12-25T15:14:41Z",
+  "history": [
+    {
+      "at": "2026-12-25T15:14:41Z",
+      "author": "Example Author",
+      "event": "created",
+      "track": "light"
+    }
+  ],
+  "id": "clarify-amount-error",
+  "schema_version": 1,
+  "title": "Clarify invalid amount error",
+  "track": "light"
+}

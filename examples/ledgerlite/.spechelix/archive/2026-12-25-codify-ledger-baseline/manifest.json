@@ -1,0 +1,40 @@
+{
+  "acceptance_covered": [
+    "AC-001.1",
+    "AC-002.1",
+    "AC-002.2"
+  ],
+  "archived_at": "2026-12-25T15:14:09Z",
+  "artifacts": {
+    "change.json": "26d2b31bae84703ce2c82f571c63e1a621575c014bd46e9b393e805fac6ad9e8",
+    "design.md": "2134400c3b588447dfbcf7ca94327ae065cac56e8398782a939d8a13a4977e1e",
+    "evidence/gates/tests/20261225T151404581004Z-cbe750a8-9221.json": "36a100cc2dc53073b3a637f87c2752d39a178e6ad2f6631d5e8e22fe96458169",
+    "evidence/reviews/20261225T151408278096Z-independent-reviewer-bd78.json": "5cb765b05fa11da055ffbfb2ab524489c01acf7341085576e7e5c17e68b3af35",
+    "gates.json": "6a5400a2e3b0e2a519d975d12673f125f6f957917fb32bfff46ab2a92ded1b7e",
+    "proposal.md": "8dbdf083a2bf3c8e9ac693c7a068ce47e72315395b08e7cc2f95a9bf15f9d1e7",
+    "specs/ledger/spec.md": "3328b541c60aa979a9958dfce37b92cdc90b2685bb43f4d7520a95d20dc39a90",
+    "tasks.md": "98becdff858bde338e9919e4403f25b6b4043477d6c131d40eb8486949161b77"
+  },
+  "author": "Example Author",
+  "change_id": "codify-ledger-baseline",
+  "created_at": "2026-12-25T15:13:51Z",
+  "evidence_digest": "7746d8bccd7b842f7255109beb6da866dc3a0d928e039674506d727fe28ed9b1",
+  "operations": {
+    "added": [
+      "FR-001",
+      "FR-002"
+    ],
+    "modified": [],
+    "removed": []
+  },
+  "policy_version": 1,
+  "schema_version": 1,
+  "specs_after": {
+    "ledger": "8e09838f317db8f9472833a8e77b4c68a34c2918509ef396de393fb4846c2eb5"
+  },
+  "specs_before": {
+    "ledger": null
+  },
+  "title": "Codify existing ledger behaviour",
+  "track": "standard"
+}

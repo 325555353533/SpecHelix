@@ -1,0 +1,44 @@
+{
+  "acceptance_covered": [
+    "AC-005.1",
+    "AC-006.1",
+    "AC-006.2"
+  ],
+  "archived_at": "2026-12-25T15:25:23Z",
+  "artifacts": {
+    "change.json": "d775f5fefff885710f78d300d87199842feb14aa289062c36c53e52d813f425a",
+    "design.md": "7eafe1504288cb176a7064fff553f9fd7526bf65098ffc7c215f838a7e899ac6",
+    "evidence/gates/tests/20261225T151527090292Z-451d9d1a-54eb.json": "c63c3cf092798f92e9bbfb4ba8d1757bfb2bc5b9b198b5fb8fd98f3d380772b8",
+    "evidence/gates/tests/20261225T152019754178Z-f273a32a-9090.json": "523646ca7535a874cc9eeb049d58e8359a2d73225c85074f5ca16b82990e5918",
+    "evidence/reviews/20261225T151800745657Z-red-team-independent-0e7d.json": "832b64fba20f2d379165b03381678f4b5f0b56fb746a8c1a4e4e478f65506544",
+    "evidence/reviews/20261225T151927511077Z-superpowers-scout-advers-6bf6.json": "ba6e00ef9c7e17a349b33e15e0d00191edc562a92264df30f9d2d88464521494",
+    "evidence/reviews/20261225T152126711697Z-red-team-independent-805a.json": "5aeda64fce49e9d81b10b0ba7aad6b7f8fd288240711e4c4508e8bc69c994b22",
+    "evidence/reviews/20261225T152219147461Z-superpowers-scout-advers-f6f3.json": "5ffccc576e1b7df7eb9e7bf3d2860fadb421ee126a1e5527d65598457e060bb5",
+    "gates.json": "fd157839748e180931fc3ce39b01612eaf3585a3690833226e980470f7a7f644",
+    "proposal.md": "d8aedcfee9d0db4a5fd9e37b649bae2be6590fe0a8fcc4a4c3cb47dba4ef918d",
+    "specs/ledger/spec.md": "77cfd288b8f143459ac279944b6f14715c53e392b14242f154baffa37ee7c339",
+    "tasks.md": "f3f277aa94cd33609da9e110844c8f8c0eefdbd535913488a0028edc94bce7cb"
+  },
+  "author": "Example Author",
+  "change_id": "add-json-export",
+  "created_at": "2026-12-25T15:14:55Z",
+  "evidence_digest": "d1762ffbc07cef5941877061dca442f82c095e265eb288594fa1e189271ea1c6",
+  "operations": {
+    "added": [
+      "FR-005",
+      "FR-006"
+    ],
+    "modified": [],
+    "removed": []
+  },
+  "policy_version": 1,
+  "schema_version": 1,
+  "specs_after": {
+    "ledger": "90bba4d1027538188c2e3a16c77c9d594ca31d8e6282829b8464da51e449eede"
+  },
+  "specs_before": {
+    "ledger": "4fcf34b89295b1842c35a3b67a9c181ed723ddf0160a864d2105c77c01a56492"
+  },
+  "title": "Add versioned ledger JSON export and import",
+  "track": "deep"
+}

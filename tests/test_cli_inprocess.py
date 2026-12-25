@@ -1,0 +1,276 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from conftest import cdir, command_for, populate_single, set_tasks
+
+from spechelix import __version__
+from spechelix.cli import main
+from spechelix.service import SpecHelix
+
+
+def invoke(capsys: pytest.CaptureFixture[str], root: Path, *args: str) -> tuple[int, str, str]:
+    try:
+        code = main(["-C", str(root), *args])
+    except SystemExit as exc:  # argparse --version / --help
+        code = int(exc.code) if isinstance(exc.code, int) else 2
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_version_and_init_modes_in_process(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    root = tmp_path / "inproc-init"
+    root.mkdir()
+    code, out, err = invoke(capsys, root, "--version")
+    assert code == 0 and f"SpecHelix {__version__}" in out and err == ""
+    code, out, err = invoke(capsys, root, "init", "--project", "In Proc", "--track", "light", "--agent", "codex")
+    assert code == 0 and "SpecHelix initialized" in out and "adapters: codex, generic" in out
+    code, out, err = invoke(capsys, root, "init")
+    assert code == 2 and "already initialized" in err
+    code, out, err = invoke(capsys, root, "init", "--force", "--agent", "cursor", "--json")
+    data = json.loads(out)
+    assert code == 0 and data["ok"] is True and "cursor" in data["adapters"]
+    code, out, err = invoke(capsys, root, "init", "--agent", "nonsense")
+    assert code == 2
+
+
+def test_status_next_new_human_and_json_paths(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    root = svc.root
+    code, out, _ = invoke(capsys, root, "status")
+    assert code == 0 and "(none yet)" in out and "Active changes (0):" in out and "(none)" in out
+    code, out, _ = invoke(capsys, root, "status", "--json")
+    assert code == 0 and json.loads(out)["active_changes"] == []
+    code, out, _ = invoke(capsys, root, "next")
+    assert code == 0 and "No active changes" in out
+    code, out, _ = invoke(capsys, root, "next", "--json")
+    assert code == 0 and json.loads(out)["changes"] == []
+    code, out, _ = invoke(capsys, root, "check")
+    assert code == 0 and "No active changes." in out
+
+    code, out, _ = invoke(capsys, root, "new", "inproc", "--title", "In process", "--track", "standard", "--author", "Alice")
+    assert code == 0 and "Created change inproc [standard]" in out
+    assert "... and " in out and "spechelix next <change>" in out
+    code, out, _ = invoke(capsys, root, "next", "inproc")
+    assert code == 0 and "inproc [standard] - draft" in out and "Fill in 'Approach'" in out
+    code, out, _ = invoke(capsys, root, "next")
+    assert code == 0 and "inproc [standard]" in out
+    code, out, _ = invoke(capsys, root, "next", "inproc", "--json")
+    data = json.loads(out)
+    assert code == 0 and data["changes"][0]["id"] == "inproc" and len(data["changes"][0]["next_steps"]) > 3
+    code, out, err = invoke(capsys, root, "next", "ghost")
+    assert code == 2 and "Unknown active change" in err
+
+    code, out, _ = invoke(capsys, root, "status")
+    assert "Active changes (1):" in out and "inproc" in out and "standard" in out and "draft" in out
+    code, out, _ = invoke(capsys, root, "status", "--json")
+    assert json.loads(out)["active_changes"][0]["id"] == "inproc"
+
+    code, out, err = invoke(capsys, root, "new", "inproc", "--title", "Again", "--track", "light")
+    assert code == 2 and "already exists" in err
+    code, out, err = invoke(capsys, root, "new", "Bad_Id", "--title", "Bad")
+    assert code == 2 and "kebab-case" in err
+
+
+def test_full_human_lifecycle_and_archive_json(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    root = svc.root
+    svc.new_change("inproc-flow", "In process flow", track="standard", capabilities=["auth"], author="Alice")
+    populate_single(svc, "inproc-flow", track="standard")
+
+    code, out, _ = invoke(capsys, root, "task", "inproc-flow", "T001")
+    assert code == 0 and "marked done" in out and "Next:" in out
+    code, out, _ = invoke(capsys, root, "task", "inproc-flow", "T001", "--undone", "--json")
+    assert code == 0 and json.loads(out)["tasks"]["done"] == 0
+    code, out, err = invoke(capsys, root, "task", "inproc-flow", "T999")
+    assert code == 2 and "exactly once" in err
+    code, out, _ = invoke(capsys, root, "task", "inproc-flow", "T001", "--json")
+    assert code == 0 and json.loads(out)["tasks"]["done"] == 1
+
+    code, out, _ = invoke(capsys, root, "prove", "inproc-flow", "--all")
+    assert code == 0 and "[PASS] tests" in out and "fingerprint=" in out and "Proof passed" in out
+    code, out, err = invoke(capsys, root, "prove", "inproc-flow", "--gate", "tests", "--all")
+    assert code == 2 and "not both" in err
+    code, out, _ = invoke(capsys, root, "prove", "inproc-flow", "--all", "--json")
+    assert code == 0 and json.loads(out)["passed"] is True
+
+    code, out, err = invoke(capsys, root, "review", "inproc-flow", "--reviewer", "alice", "--mode", "independent", "--verdict", "pass", "--notes", "nope")
+    assert code == 2 and "cannot be the change author" in err
+    code, out, _ = invoke(capsys, root, "review", "inproc-flow", "--reviewer", "Bob Reviewer", "--mode", "independent", "--verdict", "pass", "--notes", "Checked all acceptance criteria and diff.")
+    assert code == 0 and "PASS by Bob Reviewer" in out and "fingerprint:" in out
+    code, out, _ = invoke(capsys, root, "review", "inproc-flow", "--reviewer", "Bob Reviewer", "--mode", "independent", "--verdict", "pass", "--notes", "Re-checked after no changes.", "--json")
+    assert code == 0 and json.loads(out)["verdict"] == "pass"
+
+    code, out, _ = invoke(capsys, root, "check", "inproc-flow")
+    assert code == 0 and "[OK] inproc-flow [standard] phase=verified" in out and "every gate" in out
+    code, out, _ = invoke(capsys, root, "trace", "inproc-flow")
+    assert "phase=verified  verified=true" in out and "gate tests: passed" in out and "Reviews:" in out
+    assert "evidence: .spechelix/changes/inproc-flow/evidence/gates/tests/" in out
+    code, out, _ = invoke(capsys, root, "trace", "inproc-flow", "--json")
+    assert code == 0 and json.loads(out)["change"]["verified"] is True
+
+    code, out, _ = invoke(capsys, root, "archive", "inproc-flow")
+    assert code == 0 and "Archived inproc-flow -> .spechelix/archive/" in out and "manifest:" in out
+    code, out, _ = invoke(capsys, root, "doctor")
+    assert code == 0 and "SpecHelix doctor: OK" in out and "No integrity problems" in out
+    code, out, _ = invoke(capsys, root, "status")
+    assert "Archived changes: 1" in out and "(none)" in out
+
+    # Archive --json success on a light change (no review needed).
+    svc.new_change("inproc-light", "Light JSON archive", track="light", capabilities=["messages"], author="Alice")
+    populate_single(svc, "inproc-light", track="light", capability="messages", req_id="FR-020", script="light2.py", script_code="print('ok')\n")
+    set_tasks(svc, "inproc-light")
+    assert invoke(capsys, root, "prove", "inproc-light", "--json")[0] == 0
+    code, out, _ = invoke(capsys, root, "archive", "inproc-light", "--json")
+    data = json.loads(out)
+    assert code == 0, out
+    assert data["ok"] is True and data["merged_capabilities"] == ["messages"]
+    code, out, _ = invoke(capsys, root, "doctor", "--json")
+    assert code == 0 and json.loads(out)["ok"] is True and json.loads(out)["archived_changes"] == 2
+
+
+def test_trace_on_fresh_change_and_stale_note(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    root = svc.root
+    svc.new_change("fresh", "Fresh", track="light", capabilities=["auth"], author="Alice")
+    code, out, _ = invoke(capsys, root, "trace", "fresh")
+    assert code == 0 and "No requirements parsed yet." in out and "Issues:" in out
+    # A stale baseline surfaces in trace and next.
+    svc.new_change("stale-trace", "Stale trace", track="light", capabilities=["auth"], author="Alice")
+    populate_single(svc, "stale-trace", track="light", script="light3.py", script_code="print('ok')\n")
+    canonical = svc.ws.canonical_path("auth")
+    canonical.parent.mkdir(parents=True, exist_ok=True)
+    canonical.write_text("# Capability: auth\n## Requirements\nNo active requirements.\n", encoding="utf-8")
+    code, out, _ = invoke(capsys, root, "trace", "stale-trace")
+    assert code == 0 and "canonical baseline is stale" in out
+    code, out, _ = invoke(capsys, root, "next", "stale-trace")
+    assert "rebase stale-trace" in out
+    code, out, _ = invoke(capsys, root, "rebase", "stale-trace", "--reason", "Reviewed current canonical.")
+    assert code == 0 and "Rebased stale-trace" in out
+
+
+def test_failure_human_paths_cover_tail_archive_refusal_and_doctor_errors(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    root = svc.root
+    svc.new_change("broken", "Broken flow", track="standard", capabilities=["auth"], author="Alice")
+    populate_single(
+        svc,
+        "broken",
+        script="fail_once.py",
+        script_code="import sys\nprint('expected assertion detail', file=sys.stderr)\nsys.exit(7)\n",
+    )
+    code, out, _ = invoke(capsys, root, "prove", "broken")
+    assert code == 1 and "[FAIL] tests" in out and "expected assertion detail" in out
+    assert "Proof failed for broken" in out and "| " in out
+    code, out, _ = invoke(capsys, root, "prove", "broken", "--gate", "tests", "--json")
+    assert code == 1 and json.loads(out)["results"][0]["exit_code"] == 7
+
+    code, out, _ = invoke(capsys, root, "check", "broken")
+    assert code == 1 and "[FAIL] broken [standard]" in out and "hint:" in out and "Next:" in out
+    code, out, _ = invoke(capsys, root, "check", "broken", "--json", "--strict")
+    assert code == 1 and json.loads(out)["strict"] is True
+
+    code, out, err = invoke(capsys, root, "archive", "broken")
+    assert code == 1 and "Archive refused" in err and "Blocking issues:" in err
+    code, out, _ = invoke(capsys, root, "archive", "broken", "--json")
+    data = json.loads(out)
+    assert code == 1 and data["ok"] is False and data["change"]["verified"] is False
+
+    # A large number of errors hits the "... and N more" branch in human archive output.
+    gates_path = cdir(root, "broken") / "gates.json"
+    gates_path.write_text("{broken json", encoding="utf-8")
+    code, out, err = invoke(capsys, root, "archive", "broken")
+    assert code == 1 and "Blocking issues:" in err
+
+    # Doctor warnings + errors in both human and JSON modes.
+    code, out, _ = invoke(capsys, root, "doctor")
+    assert code == 0 and "SpecHelix doctor: OK" in out and "[WARN]" in out
+    (root / "AGENTS.md").unlink()
+    code, out, _ = invoke(capsys, root, "doctor")
+    assert code == 0 and "[WARN] AGENTS.md" in out
+    code, out, _ = invoke(capsys, root, "doctor", "--json")
+    assert code == 0 and json.loads(out)["warnings"]
+    (root / ".spechelix" / "skills" / "spechelix" / "SKILL.md").unlink()
+    code, out, _ = invoke(capsys, root, "doctor")
+    assert code == 1 and "FAILED" in out and "[ERROR]" in out
+    code, out, _ = invoke(capsys, root, "doctor", "--json")
+    assert code == 1 and json.loads(out)["ok"] is False
+
+
+def test_archive_json_refusal_with_many_errors_and_prove_io_error(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    root = svc.root
+    svc.new_change("noisy", "Noisy", track="standard", capabilities=["auth"], author="Alice")
+    # Fresh template yields many errors; archive refusal should list first 12 and "... more".
+    tasks_path = cdir(root, "noisy") / "tasks.md"
+    tasks_path.write_text(
+        tasks_path.read_text(encoding="utf-8")
+        + "".join(f"- [ ] malformed-line-{i}\n" for i in range(6)),
+        encoding="utf-8",
+    )
+    code, out, err = invoke(capsys, root, "archive", "noisy")
+    assert code == 1 and "Blocking issues:" in err and "more" in err
+    code, out, _ = invoke(capsys, root, "archive", "noisy", "--json")
+    assert code == 1 and len(json.loads(out)["change"]["issues"]) > 10
+
+
+def test_inprocess_root_discovery_without_root_flag(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nested = svc.root / "a" / "b"
+    nested.mkdir(parents=True)
+    monkeypatch.chdir(nested)
+    code = main(["status", "--json"])
+    captured = capsys.readouterr()
+    assert code == 0 and json.loads(captured.out)["project"] == "demo"
+    monkeypatch.chdir(svc.root.parent)  # not initialized above temp root
+    code = main(["doctor"])
+    captured = capsys.readouterr()
+    assert code == 2 and "not initialized" in captured.err
+
+
+def test_trace_removed_requirement_and_taskless_requirement_branches(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    root = svc.root
+    # Need a canonical requirement to remove, plus an added requirement that is covered.
+    canonical = svc.ws.canonical_path("auth")
+    canonical.parent.mkdir(parents=True, exist_ok=True)
+    canonical.write_text(
+        "# Capability: auth\n\n## Requirements\n\n### FR-009 Old behavior\n"
+        "The system MUST keep old behavior.\n\n#### AC-009.1 Old criterion\n"
+        "- **Given** old\n- **When** old\n- **Then** old\n",
+        encoding="utf-8",
+    )
+    svc.new_change("replace-old", "Replace old behavior", track="light", capabilities=["auth"], author="Alice")
+    base = cdir(root, "replace-old")
+    (base / "proposal.md").write_text("# Proposal\n\n## Why\nOld is unsafe.\n\n## What Changes\nReplace old with new.\n", encoding="utf-8")
+    (base / "specs" / "auth" / "spec.md").write_text(
+        "# Delta Spec: auth\n\n## ADDED Requirements\n\n### FR-010 New behavior\n"
+        "The system MUST use new behavior.\n\n#### AC-010.1 New criterion\n"
+        "- **Given** new\n- **When** new\n- **Then** new\n\n"
+        "## REMOVED Requirements\n\n### FR-009 Old behavior\nRemoved because the old path is unsafe.\n",
+        encoding="utf-8",
+    )
+    (base / "tasks.md").write_text("- [ ] T001 [FR-010] Implement new behavior\n", encoding="utf-8")
+    cmd = command_for("checks_remove.py")
+    (root / "checks_remove.py").write_text("print('ok')\n", encoding="utf-8")
+    (base / "gates.json").write_text(
+        json.dumps({"schema_version": 1, "gates": [{"id": "tests", "command": cmd, "acceptance": ["AC-010.1"]}]}),
+        encoding="utf-8",
+    )
+    # Trace shows a REMOVED requirement with no acceptance and no tasks.
+    code, out, _ = invoke(capsys, root, "trace", "replace-old")
+    assert code == 0 and "FR-009 - Old behavior" in out and "REMOVED | capability auth" in out
+    assert "(none)" in out
+    # prepare command for helper import; this is only for trace, not proof.
+    assert canonical.is_file()

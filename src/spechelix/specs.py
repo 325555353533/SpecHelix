@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .util import strip_html_comments
+
 REQ_ID_PATTERN = r"[A-Z][A-Z0-9]*-\d+"
 AC_ID_PATTERN = r"AC-[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*"
 CAPABILITY_PATTERN = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
@@ -184,7 +186,7 @@ def _parse_sections(
         req = None
         ac = None
 
-    for line_no, raw in enumerate(text.splitlines(), start=1):
+    for line_no, raw in enumerate(strip_html_comments(text), start=1):
         line = raw.rstrip()
         stripped = line.strip()
 

@@ -1,0 +1,36 @@
+{
+  "acceptance_covered": [
+    "AC-002.1",
+    "AC-002.2"
+  ],
+  "archived_at": "2026-12-25T15:14:52Z",
+  "artifacts": {
+    "change.json": "f12f3652dff2225bf993268d6f7e8b53f83a089da7e2d1a00b9f63be4d53f12a",
+    "evidence/gates/tests/20261225T151449165698Z-4eea700e-13c4.json": "3bc4709f9fe57fd1133c29c86e26d50b6acb102ab074f6936b8fea5d6982a93a",
+    "gates.json": "37e0dad473ee345dac95ca0866b5117a81f4545319e1a90a7eed0eba403a5970",
+    "proposal.md": "8133b80964e6b6e8a650f3fb7eb8c2ff4c186914a1e64c4d45cb6486960805c5",
+    "specs/ledger/spec.md": "14735b871ce1ebd2dc35a155576672b7c316f9c12ab238892a2dd243ee7ebc58",
+    "tasks.md": "734942f790a13180abf877f1dc0ae345a6149d9085b8d2f5f8fe63d01ab90c5f"
+  },
+  "author": "Example Author",
+  "change_id": "clarify-amount-error",
+  "created_at": "2026-12-25T15:14:41Z",
+  "evidence_digest": "af526f6624525f23750ff6ed3e670eeaf4e769be2efb3435383f1404d5cce1b9",
+  "operations": {
+    "added": [],
+    "modified": [
+      "FR-002"
+    ],
+    "removed": []
+  },
+  "policy_version": 1,
+  "schema_version": 1,
+  "specs_after": {
+    "ledger": "4fcf34b89295b1842c35a3b67a9c181ed723ddf0160a864d2105c77c01a56492"
+  },
+  "specs_before": {
+    "ledger": "a98948cc448b575c246d004ea3fb93c75c246d38df3285d47224f124daa8a30e"
+  },
+  "title": "Clarify invalid amount error",
+  "track": "light"
+}

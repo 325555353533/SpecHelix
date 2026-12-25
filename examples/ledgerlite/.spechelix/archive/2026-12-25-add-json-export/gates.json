@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "gates": [
+    {
+      "id": "tests",
+      "command": "python -m unittest discover -s tests -q",
+      "acceptance": ["AC-005.1", "AC-006.1", "AC-006.2"],
+      "description": "Full LedgerLite test suite including deterministic export and strict import validation."
+    }
+  ]
+}

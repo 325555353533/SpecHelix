@@ -1,0 +1,229 @@
+# 架构说明：三螺旋如何落到确定性内核
+
+## 1. 问题陈述与设计原则
+
+三张课程截图里的 OpenSpec、Spec Kit、Superpowers 各自覆盖了规格变更、全流程工件与 Agent 工程纪律。上游核验（`research/upstream/`）表明：三者的“自动/验证/归档”多依赖 Agent 自觉、自评或 LLM 启发式。把三套命令叠在一起只会制造重复真相源与认知负担。
+
+SpecHelix v0.1 用以下原则整合三者：
+
+1. **一个权威源**：`.spechelix/` 内的 Markdown + JSON 是唯一 SDD 状态；上游工具只提供思想/格式兼容，不形成第二写入口。
+2. **一个确定性内核**：状态派生、结构校验、追溯、delta 合并、指纹、证据、评审记录、归档与完整性检查全部由 Python 3.11+ 标准库完成，不联网、不调用 LLM、不需要 API key。
+3. **一个完成定义**：任何“已验证”都必须同时满足：结构有效、任务完成、全部门禁在当前输入上成功、所需独立评审通过、无基线冲突。Agent 的叙述与任务复选框都不是证明。
+4. **Agent 是执行者而非裁判**：`SKILL.md` 与 `AGENTS.md` 托管块把“先澄清—比较备选—验收—TDD—评审”的纪律交给 Agent；CLI 负责它不能伪造的检查，两者职责清楚。
+5. **风险自适应而非流程一刀切**：`light/standard/deep` 只调整文档与评审强度，不降低任何轨道的证据与归档安全。
+6. **默认安静且可退出**：无遥测、无网络调用、无自动升级、无隐藏全局状态；所有产物是人可读、可 diff 的文本。
+
+## 2. 逻辑分层
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ 使用者 / 编码 Agent / CI                                            │
+│   AGENTS.md（托管块） + .spechelix/skills/spechelix/SKILL.md         │
+│   spechelix CLI（人类输出） / --json（自动化）                       │
+└───────────────────────────────┬─────────────────────────────────────┘
+                                │ 只有一个写入口
+┌───────────────────────────────▼─────────────────────────────────────┐
+│ 门面：service.SpecHelix（init/new/check/prove/review/task/archive…） │
+├────────────────────┬─────────────────────┬──────────────────────────┤
+│ 评估 evaluation    │ 运行与恢复 service  │ 输入指纹 fingerprint     │
+│ 规则+证据+评审     │ prove/review/archive│ 源码树+文档+门禁          │
+│ 派生 phase/next    │ rebase/rollback     │ Git 元数据（仅审计）      │
+├────────────────────┴─────────────────────┴──────────────────────────┤
+│ 工件层：specs.py（需求/AC/合并） artifacts.py（proposal/tasks/gates）│
+│         templates.py（唯一模板源） workspace.py（布局/配置/manifest） │
+├─────────────────────────────────────────────────────────────────────┤
+│ 物理真相：.spechelix/{specs,changes,archive,skills,constitution.md}  │
+│           AGENTS.md 托管块 + 薄适配器文件                            │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### 模块职责与接缝
+
+| 模块 | 职责 | 主要接缝（测试面） |
+|---|---|---|
+| `specs.py` | 需求/AC 语法、规范文件与增量解析、确定性合并与渲染 | `parse_canonical`, `parse_delta`, `merge_delta`, `render_canonical` |
+| `artifacts.py` | `##` 章节抽取（忽略 HTML 注释/围栏）、任务复选框、门禁 JSON 校验 | `extract_h2_sections`, `parse_tasks`, `set_task_checkbox`, `parse_gates_document` |
+| `fingerprint.py` | 工作区输入指纹；Git 感知/纯文件系统回退；Git 审计快照 | `compute_fingerprint`, `list_source_files`, `hash_source_tree` |
+| `workspace.py` | 布局、初始化/刷新、适配器、AGENTS 托管块、manifest 校验 | `Workspace.init`, `Workspace.load`, `validate_manifest_data` |
+| `evaluation.py` | 纯读评估：需求/任务/门禁/证据/评审/基线→`ChangeReport` | `evaluate_change` |
+| `service.py` | 唯一写门面：创建、证明、评审、勾选、变基、归档、doctor | `SpecHelix.*` 公共方法 |
+| `cli.py` | 参数解析、人类输出、JSON 输出、退出码映射 | `main(argv)` / 子进程 CLI |
+| `templates.py` + `assets/` | 随包分发的宪章、技能、提案/设计/增量/任务模板 | 模板产物与解析器往返测试 |
+
+`specs.py` 不依赖 I/O；`evaluation.py` 只读文件，不写状态；`service.py` 承担所有写入。这样，解析/合并/规则可被单元测试穷尽，状态变更只有一个审计入口。
+
+## 3. 领域对象与磁盘布局
+
+```
+<repo>/
+  AGENTS.md                              # 追加/更新托管块，保留用户内容
+  .spechelix/
+    config.json                          # schema_version, project, default_track, adapters…
+    constitution.md                      # 人拥有的使命/不变量/质量底线
+    skills/spechelix/SKILL.md            # 唯一 Agent 技能源
+    specs/<capability>/spec.md           # 规范主文件（唯一当前真相）
+    changes/<change-id>/
+      change.json                        # id/title/track/author/created_at/baseline/history
+      proposal.md                        # Why / What Changes / (Alternatives / Non-Goals)
+      design.md                          # standard/deep：Approach/Risks/Verification Strategy(/Rollback)
+      specs/<capability>/spec.md         # delta：ADDED / MODIFIED / REMOVED
+      tasks.md                           # - [ ] T001 [FR-001] 描述
+      gates.json                         # schema_version + gates[]
+      evidence/
+        gates/<gate-id>/<timestamp>-<fp>.json
+        reviews/<timestamp>-<reviewer>.json
+    archive/<YYYY-MM-DD>-<change-id>/
+      …完整变更快照（含证据/评审）
+      manifest.json                      # 归档清单：合并前后哈希、artifact 哈希、证据摘要
+```
+
+薄适配器（仅 `init` 时按 `--agent` 写入）：`.claude/skills/spechelix/SKILL.md`、`.agents/skills/spechelix/SKILL.md`、`.cursor/rules/spechelix.mdc`。内容同源；不承诺特定宿主版本的行为等价，见 `docs/compatibility.md`。
+
+### 唯一权威与“当前 vs 提议”
+
+- 规范主文件是**当前已生效**的真相；任何变更只能写自己的 delta，不能直接写规范主文件。
+- delta 是**提议**：`ADDED` 只能引入不存在于目标能力的需求；`MODIFIED`/`REMOVED` 必须命中当前规范；`MODIFIED` 必须重述完整需求与全部 AC。
+- 归档是唯一把提议变为规范真相的操作；归档前记录 `specs_before`/`specs_after`，归档后快照与 manifest 永久保留。
+
+### 身份与唯一性
+
+- 需求 ID：`[A-Z][A-Z0-9]*-\d+`（如 `FR-001`、`NFR-002`）；验收 ID：`AC-…`（如 `AC-001.1`）。
+- ID 在**整个项目**全局唯一（跨能力也唯一），避免 `trace`/证据映射歧义。改名/改身份通过 REMOVE + ADD 新 ID 完成，旧 ID 留在归档历史。
+- 变更 ID 与能力：小写 kebab-case；归档后变更 ID 不可复用。
+- 重复需求 ID、重复 AC、跨 delta/跨规范冲突、无效引用、未映射 AC、未覆盖需求都会形成阻断错误。
+
+### 派生阶段
+
+阶段不落盘，由评估实时推导：
+
+```
+draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划有效)──▶ planned
+                                                    │
+                                      mark first task done
+                                                    ▼
+                                               in_progress ──▶ implemented ──(全部门禁通过+评审通过)──▶ verified
+```
+
+任何输入变化可能让 `verified` 退回 `implemented` 或更早阶段：证据/评审过期，或任务被重新打开。`verified` 不是永久徽章。
+
+## 4. 关键数据流
+
+### 4.1 `new`：建立基线并选择轨道
+
+1. 校验 change id/capability/title/author；检测 active/archive 重名。
+2. 计算每个目标能力当前规范主文件的 SHA-256（不存在为 `null`）写入 `change.json.baseline`。
+3. 在隐藏临时目录生成模板后原子重命名，避免半初始化目录。
+4. 产生 `draft` 报告，`next` 给出可操作步骤。
+
+### 4.2 `check`：纯读评估
+
+`evaluate_change` 顺序：
+
+1. manifest 严格校验（schema/字段/基线格式/轨道）。
+2. 提案/设计必需章节（忽略注释与空占位）与按轨道的最低要求。
+3. 解析各 delta 与目标规范；要求至少一个 ADDED/MODIFIED；规范性 MUST/SHALL；每个 AC 含 Given/When/Then；全局 ID 唯一性；合并可行性。
+4. 基线比对：若规范文件哈希 ≠ manifest 基线 → `baseline-stale`（阻断归档）。
+5. 任务解析：非空、格式正确、引用已知需求、每个 ADDED/MODIFIED 需求至少被一个任务引用；未完成任务报 `open-tasks`。
+6. 门禁：JSON schema、非空、AC 映射必须存在且覆盖全部 AC。
+7. 计算当前输入指纹；对每个 gate 读取最新证据并与当前指纹、命令/AC 定义核对，派生 `passed/failed/stale/missing/invalid`。
+8. 读取评审记录，仅“当前指纹 + 非作者 + 最新结论”可用于满足轨道要求；任何未关闭的 `changes-requested` 阻断。
+9. 计算 phase、coverage、can_archive、issues（error/warning）、next_steps。
+
+输出是稳定 JSON 契约（`ChangeReport.to_dict()`），人类输出只是渲染。
+
+### 4.3 `prove`：真实运行命令并生成证据
+
+- 选择 `--gate` 或全部；执行前验证 `gates.json` 与 AC 映射，拒绝运行 schema 有问题的门禁。
+- 每次运行前计算 `fingerprint_before`，以 `subprocess.run(shell=True, cwd=repo_root, capture_output=True, timeout=…)` 执行命令；捕获退出码、超时、stdout/stderr 的 SHA-256、字节/行数和尾部 4000 字符（明确截断标记）。
+- 运行后再次计算指纹；若与运行前不同，命令被标记失败（`fingerprint_changed=true`），因为无法证明退出码对应同一份输入。即使退出码为 0 也不算通过。
+- 证据文件名含 UTC 微秒时间与指纹前缀；记录写入 `evidence/gates/<gate>/` 后才向调用者报告成功；失败命令同样留证，便于审计。
+- 返回值 `{"change","passed","results":[…]}`；CLI 退出码 0 全部通过，1 有门失败，2 配置/用法错误。
+
+### 4.4 `review`：非作者、绑定输入
+
+- 作者身份来自 `change.json.author`；评审人同名（大小写不敏感）被拒。
+- 评审记录绑定当前指纹与 Git 快照；`verdict=pass|changes-requested`；`mode=independent|adversarial`。
+- 轨道要求：light 无正式评审；standard 至少 1 位非作者的最新 fresh independent 结论为 pass；deep 还需至少 1 位非作者的 fresh adversarial pass。
+- 任一评审人当前最新结论为 `changes-requested`（且未有同人后续 pass）都阻断，即便另一位已 pass。输入变化后旧评审自动失效，需要重新评审。
+
+### 4.5 `archive`：检查、合并、落账、可回滚
+
+1. 重新评估；只要有任何 error 或 `can_archive=false`，拒绝并展示阻断项；规范主文件保持不变。
+2. 在内存中读取全部规范、对每个 delta 执行 `merge_delta` 并渲染；再次检查全项目需求/AC 全局唯一；解析失败或 merge 冲突则拒绝。
+3. 记录 `specs_before`（不存在为 null）与 `specs_after` 哈希、全部变更目录 artifact 哈希和 evidence digest。
+4. 先原子写各规范主文件（`os.replace`）；随后 `os.replace(change_dir, archive/<date>-<id>)`；最后原子写入 `manifest.json`。
+5. 步骤 4 任一步失败：尝试把归档目录搬回、清除半写 manifest、恢复旧规范文本/删除新建规范与空目录，返回“已回滚”错误。这里提供的是**受控失败下的尽力回滚**，不是分布式事务或断电恢复（见局限）。
+6. 成功后活跃目录消失，规范生效；`doctor` 可离线核验归档 artifact 哈希。
+
+### 4.6 `rebase`：并发规格修改的显式协调
+
+另一个变更先归档后，本变更的基线会变旧。框架不会静默重放或自动合并文本；它阻断归档，要求人/Agent 检查规范重叠后执行 `rebase --reason "…"`。该操作只更新基线哈希并追加 history；如果 delta 在当前规范上不合法，`check` 仍会报 `delta-conflict`。因此 rebase 不是绕过门禁，而是确认“要在新基线上重新评估”的审计动作。
+
+## 5. 输入指纹与新鲜度
+
+`fingerprint.digest = SHA-256(canonical_json({...}))` 覆盖：
+
+- `policy_version` 与指纹 schema 版本；当前 `track`；
+- `.spechelix/constitution.md` 的文件哈希；
+- 本变更的 `proposal.md`、`design.md`、`gates.json` 的文件哈希；
+- `specs/` 下所有 delta 文件的相对路径与哈希（按路径排序）；
+- 源码树摘要 `code_digest`（相对路径+内容哈希，按路径排序）与文件计数。
+
+**明确排除**：`tasks.md`（勾选任务不应让已验证的行为失效）、`evidence/`（证据自身不得改变输入指纹）、`.spechelix/` 其余状态、`.git/` 与常见缓存/构建/VCS 目录。Git 仓库下用 `git ls-files --cached --others --exclude-standard` 纳入已跟踪与未忽略的未跟踪文件；非 Git 仓库使用确定性目录遍历并跳过已知缓存目录。Git HEAD/branch/dirty 只写入证据作审计定位，不参与 digest（因此提交本身不会使证据过期，内容变化会）。
+
+**证据何时 stale**：指纹变化（代码/测试/宪章/提案/设计/delta/门禁/track 任一改动）；或证据内命令/AC 映射与当前 gate 定义不一致。**何时 invalidation 是刻意的**：注释或空白改动也会改变字节→旧证据失效，这是保守设计，错误方向是“多跑一次”而非“放过错误”。
+
+**局限**：全树哈希在超大仓库/大二进制文件上可能昂贵；没有内容寻址缓存、增量哈希或路径白名单。`prove` 采集完整 stdout/stderr 到内存，超大输出可能占用较多内存（留存只取尾部）。这些在路线图中。
+
+## 6. 风险自适应轨道
+
+| 维度 | light | standard | deep |
+|---|---|---|---|
+| 适用 | 低风险、可逆、无安全/数据/公共 API/不变量影响的小改（文案、局部修复） | 常规功能/行为变更 | 安全/隐私/支付、数据迁移或丢失、公共契约、跨切面架构、不变量变化、大重构 |
+| Proposal 必需章节 | Why、What Changes | + Alternatives Considered | + Non-Goals |
+| Design | 不需要 | Approach、Risks、Verification Strategy | + Rollback |
+| 任务/AC/证据 | 同样必需 | 同样必需 | 同样必需 |
+| 评审 | 不需要正式评审（仍建议自审） | 1 位非作者 independent pass | independent + adversarial pass（均非作者） |
+| 归档 | 全门禁 + 当前证据 | 同上 + 评审 | 同上 + 两类评审 |
+
+分类是人的判断，写在 manifest 中并可审计；v0.1 不自动升级/禁止降档。轻量轨只减少文档和评审仪式，不减少可追溯性与门禁，这是对课程“轻量变更”与工程安全之间张力的取舍。
+
+## 7. 安全与信任边界
+
+- **无网络/无遥测/无自动升级**；安装后运行时零第三方依赖。
+- **路径与 ID 校验**：change id/capability/gate id 采用白名单式正则；`..`、路径分隔符、绝对路径被拒；归档/规范路径由经校验的 ID 构造。
+- **任意命令执行面**：`gates.json.command` 是受信任仓库代码，`prove` 显式运行它（类似 `make test`）；`shell=True` 是跨平台兼容选择，但意味着不接受不可信仓库的 gates。JSON 只读，命令不会被远端自动触发；CI 中运行同样需要信任该仓库。
+- **原子写与回滚**：常规 JSON/Markdown 写入使用同目录临时文件 + `fsync` + `os.replace`；归档在受控异常下回滚（见 4.5）。没有进程级锁/日志式恢复；并发写同一变更文件不在保证内。
+- **本地证据不是抗恶意公证**：证据/评审/归档清单是本仓库 JSON + 哈希，可检测意外损坏，但拥有完整写权限者可以重算。强身份与抗篡改信任锚必须来自受保护分支、CI 重跑与外部签名——不在 v0.1 内。
+- **测试有效性不可自动证明**：`prove` 证明命令在当前输入上退出 0；它不能证明断言足够强、oracle 正确或验收被完整捕获。独立评审与反例/探索性测试是必要补偿；RED/GREEN 证据与变异探针在路线图中。
+- **许可/归属**：原创代码 MIT；不包含上游代码；只在文档中引用并归属上游名称与事实。未复制 CC BY-SA 的 CoC 或来源不明内容。见 `THIRD_PARTY_NOTICES.md`。
+
+## 8. 可扩展性
+
+当前没有正式插件 SDK；可预测的扩展点是：
+
+1. **门禁**：任意在仓库根可执行的测试/静态检查/脚本都能作为 gate。
+2. **Capability 与模板**：新的能力只需 `specs/<cap>/spec.md`；模板由 `templates.py` 单一源维护。
+3. **Agent 接入**：`AGENTS.md` + 通用 `SKILL.md` 已被主流编码 Agent 识别；新增薄适配只需复制同一技能或写转换层，不触碰内核。
+4. **上游兼容（计划）**：OpenSpec 的 delta 与 Spec Kit 的 spec/plan/tasks 可作为单向导入器的输入，落到本框架 draft，不形成双写。
+
+扩展必须遵守：不引入第二权威/第二完成定义、不绕过指纹与评审、不把 LLM 自评包装成确定性门。
+
+## 9. 在 SpecHelix 之上的维护操作
+
+| 操作 | 命令 | 结果 |
+|---|---|---|
+| 看板 | `status [--json]` | 能力、活跃变更阶段/计数、归档数 |
+| 下一步 | `next [change] [--json]` | 按 blocking 原因排序的可执行下一步 |
+| 校验 | `check [change] [--strict] [--json]` | 错误/警告与退出码（0/1/2） |
+| 追溯 | `trace <change> [--json]` | 需求→AC→任务→门→证据/评审 |
+| 归档审计 | `doctor [--json]` | 必需文件、规范有效性、ID 唯一性、归档 artifact 哈希、活跃问题提示 |
+| 交付证据 | `spechelix prove …` | 新证据记录；随后 `check`/`archive` 才生效 |
+| 显式并发协调 | `rebase <change> --reason` | 更新基线并写入 history |
+| 格式升级 | 暂未提供迁移器 | 未支持 schema 时拒绝，不静默降级；路线图 |
+
+## 10. 设计决策与未决问题
+
+- ADR-0001：五案比较、条件性选定 A 主线及融合边界；明确 v0.1 未实现的 A 提案机制。
+- 主要未决问题：归档是否重跑门禁（A 提案有、v0.1 无）；RED/GREEN 反证与测试变异探针；确定性锁/归档日志；上游导入器；大规模仓库指纹性能；跨平台 CI 实测；本地身份与外部信任锚。
+- 这些未决问题不应靠文档修辞掩盖，应在迭代记录与红队复评中按证据关闭或保留。

@@ -1,0 +1,14 @@
+{
+  "adapters": [
+    "claude",
+    "codex",
+    "cursor",
+    "generic"
+  ],
+  "created_at": "2026-12-25T15:13:51Z",
+  "default_track": "standard",
+  "generator_version": "0.1.0",
+  "project": "LedgerLite",
+  "schema_version": 1,
+  "updated_at": "2026-12-25T15:13:51Z"
+}

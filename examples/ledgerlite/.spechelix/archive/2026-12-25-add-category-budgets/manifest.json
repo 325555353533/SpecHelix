@@ -1,0 +1,40 @@
+{
+  "acceptance_covered": [
+    "AC-003.1",
+    "AC-003.2",
+    "AC-004.1"
+  ],
+  "archived_at": "2026-12-25T15:14:39Z",
+  "artifacts": {
+    "change.json": "3644d0de73f49bca4133250ccaf4ce759b131c944bdf47fb12557c75082b3ef8",
+    "design.md": "3b42ae9ea022da9881175ab123ec0b8fdec0530b420ef67cd7a78091d7f1496e",
+    "evidence/gates/tests/20261225T151433971512Z-83f5e88b-9e4b.json": "549877f92c002bbfd9a702c8fa54d9c3e13d8fe3e9f5f266d81a899058c53a55",
+    "evidence/reviews/20261225T151437703464Z-independent-reviewer-c041.json": "a79c061a3c28d11e4c48a0ec7f3ec89f0ec63942b7843c9a1b219f573e7953fa",
+    "gates.json": "7503b95d6543390b8cea2e885f2057d0f119c511ee6cf4a211b3c0cf7ef9886c",
+    "proposal.md": "934a9781386ef3c6113bd79033bd9d47a26abbd10784f7e94b5cf0c244a03d7a",
+    "specs/ledger/spec.md": "e97401eb40a15a1534ba5407da35994922a4a6e3159a49741d1696d6ad3f6012",
+    "tasks.md": "36e50542578d6d74f613f8c18baeb069fc6fc0801c41f1b2abbe85d7dbbb2783"
+  },
+  "author": "Example Author",
+  "change_id": "add-category-budgets",
+  "created_at": "2026-12-25T15:14:12Z",
+  "evidence_digest": "9adc4435eb28b914f6dc7f8d0377bae987a2ced3cec2070cdcf18ed59102787d",
+  "operations": {
+    "added": [
+      "FR-003",
+      "FR-004"
+    ],
+    "modified": [],
+    "removed": []
+  },
+  "policy_version": 1,
+  "schema_version": 1,
+  "specs_after": {
+    "ledger": "a98948cc448b575c246d004ea3fb93c75c246d38df3285d47224f124daa8a30e"
+  },
+  "specs_before": {
+    "ledger": "8e09838f317db8f9472833a8e77b4c68a34c2918509ef396de393fb4846c2eb5"
+  },
+  "title": "Add category budgets",
+  "track": "standard"
+}

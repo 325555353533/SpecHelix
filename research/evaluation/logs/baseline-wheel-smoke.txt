@@ -1,0 +1,105 @@
+﻿SpecHelix 0.1.0
+{
+  "adapters": [
+    "claude",
+    "codex",
+    "cursor",
+    "generic"
+  ],
+  "default_track": "standard",
+  "next": "spechelix new first-change --title \"First change\" --track light",
+  "ok": true,
+  "project": "Wheel Smoke",
+  "root": "D:\\d��\\spechelix\\.spike-tmp\\wheelproject"
+}
+
+{
+  "change": {
+    "acceptance": {
+      "by_criterion": [],
+      "covered": 0,
+      "total": 0
+    },
+    "author": "CI Bot",
+    "baseline_stale": false,
+    "can_archive": false,
+    "gate_statuses": [],
+    "gates": {
+      "passed": 0,
+      "total": 0
+    },
+    "id": "wheel-change",
+    "issues": [
+      {
+        "code": "empty-proposal-section",
+        "hint": "Explain 'Why' in proposal.md, or remove the empty placeholder.",
+        "message": "proposal.md section '## Why' has no content.",
+        "severity": "error"
+      },
+      {
+        "code": "empty-proposal-section",
+        "hint": "Explain 'What Changes' in proposal.md, or remove the empty placeholder.",
+        "message": "proposal.md section '## What Changes' has no content.",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-delta",
+        "hint": "Fix the delta grammar in specs/core/spec.md (see the SpecHelix skill for exact headings).",
+        "message": "specs/core/spec.md: delta contains no requirements",
+        "severity": "error"
+      },
+      {
+        "code": "no-active-requirements",
+        "hint": "Add an ADDED or MODIFIED requirement with an AC to specs/core/spec.md.",
+        "message": "Delta for 'core' must ADD or MODIFY at least one testable requirement.",
+        "severity": "error"
+      },
+      {
+        "code": "no-tasks",
+        "hint": "Add at least one task: - [ ] T001 [FR-001] Small vertical slice.",
+        "message": "tasks.md contains no tasks.",
+        "severity": "error"
+      },
+      {
+        "code": "no-gates",
+        "hint": "Add a gate to gates.json, e.g. {\"id\":\"tests\",\"command\":\"python -m pytest -q\",\"acceptance\":[\"AC-001.1\"]}.",
+        "message": "No verification gates are configured.",
+        "severity": "error"
+      }
+    ],
+    "next_steps": [
+      "Explain 'Why' in proposal.md, or remove the empty placeholder.",
+      "Explain 'What Changes' in proposal.md, or remove the empty placeholder.",
+      "Fix the delta grammar in specs/core/spec.md (see the SpecHelix skill for exact headings).",
+      "Add an ADDED or MODIFIED requirement with an AC to specs/core/spec.md.",
+      "Add at least one task: - [ ] T001 [FR-001] Small vertical slice.",
+      "Add a gate to gates.json, e.g. {\"id\":\"tests\",\"command\":\"python -m pytest -q\",\"acceptance\":[\"AC-001.1\"]}."
+    ],
+    "phase": "draft",
+    "requirements": [],
+    "reviews": [],
+    "task_list": [],
+    "tasks": {
+      "done": 0,
+      "total": 0
+    },
+    "title": "Wheel change",
+    "track": "light",
+    "verified": false
+  },
+  "ok": true
+}
+
+{
+  "active_changes": 1,
+  "archived_changes": 0,
+  "canonical_capabilities": [],
+  "errors": [],
+  "generator_version": "0.1.0",
+  "ok": true,
+  "project": "Wheel Smoke",
+  "warnings": [
+    "Active change 'wheel-change' is draft with 6 open check issue(s)."
+  ]
+}
+

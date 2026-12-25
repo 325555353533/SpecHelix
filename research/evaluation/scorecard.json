@@ -1,0 +1,328 @@
+{
+  "schema_version": "1.0",
+  "artifact": "SpecHelix 五案独立评分（提案设计级）",
+  "task_id": "task-11",
+  "date": "2026-12-25",
+  "reviewer": "red-team",
+  "stage": "proposal_design_only",
+  "rubric": {
+    "file": "research/evaluation/RUBRIC.md",
+    "version": "1.0",
+    "pre_registered": true,
+    "charter": "team/red-team-charter.md"
+  },
+  "inputs": {
+    "A": {"title": "规格契约流水线", "file": "research/options/A-spec-contract-pipeline.md", "body_scored": "L1-L161", "self_eval_read_after_freeze": "L162-L175"},
+    "B": {"title": "变更图谱", "file": "research/options/B-change-graph.md", "body_scored": "L1-L177", "self_eval_read_after_freeze": "L178-L204"},
+    "C": {"title": "验证内核", "file": "research/options/C-verification-kernel.md", "body_scored": "L1-L169", "self_eval_read_after_freeze": "L170-L196"},
+    "D": {"title": "协议与适配器联邦", "file": "research/options/D-protocol-federation.md", "body_scored": "L1-L136 + §14 L156-L158（未读自评节）", "self_eval_read_after_freeze": "L137-L155"},
+    "E": {"title": "风险自适应双轨", "file": "research/options/E-risk-adaptive.md", "body_scored": "L1-L127", "self_eval_read_after_freeze": "L128-L143"}
+  },
+  "freeze": {
+    "independent_scores_and_evidence_frozen_before_self_eval": true,
+    "note": "先按 RUBRIC v1.0 冻结五案每维 s、证据等级与缺口，再打开作者自评；自评没有改变任何独立 s。"
+  },
+  "scoring_rules": {
+    "s_granularity": 0.5,
+    "s_range": [0, 5],
+    "evidence_level_assigned": "E1",
+    "evidence_level_reason": "五案均为未实现的纸面设计；所有维的关键主张都是设计论证，未达到 E2 可核验工件或 E3 独立复跑，故不用任何 E2/E3，也未上调证据折扣。",
+    "e": 0.75,
+    "u": 0.60,
+    "design_stage_max_s": 3.0,
+    "R_formula": "20 * sum((w_i/100) * s_i)",
+    "A_formula": "20 * sum((w_i/100) * s_i * e_i)",
+    "U_formula": "20 * sum((w_i/100) * u_i)",
+    "rounding": "A、U 报告保留 1 位（四舍五入）；A_exact 保留 2 位供复核，阈值比较用未舍入值。",
+    "U_equals": 12.0,
+    "pairwise_significance_threshold": 16.97,
+    "pairwise_rule": "若 A1-A2 <= sqrt(U1^2+U2^2)，判未显著领先/暂定，不得宣布唯一优胜或通过。"
+  },
+  "weights_pct": {"D1": 10, "D2": 15, "D3": 15, "D4": 10, "D5": 12, "D6": 8, "D7": 10, "D8": 20},
+  "total_score_rule": "每案总分 = 证据折后分 A（0–100，保留 1 位）；R 仅作原始对照，U 为不确定半宽。",
+  "thresholds": {
+    "proposal_shortlist_A_gte": 45,
+    "first_version_acceptance_A_gte": 60,
+    "post_iteration_A_gte": 70,
+    "interpretation": "本轮为设计级；即使 A>=45 也只算提案入围，不等于首版验收通过。"
+  },
+  "decision": {
+    "formal_winner": null,
+    "all_cases_below_A_45": true,
+    "all_gates_design_pass": true,
+    "provisional_first": "A",
+    "provisional_second": "B",
+    "conclusion_zh": "五案均未达预注册的 45 分提案入围线；不宣布任何一案通过或定案。A 为相对最优/条件性候选（44.4±12.0），B 为第二备选（43.7±12.0）；领先幅度远小于不确定度，仅作条件性排序。",
+    "significance_zh": "A 与 B 差 0.75 分，远小于 √(12²+12²)=16.97，未显著领先；其余相邻差距同样不显著。"
+  },
+  "ranking": ["A", "B", "C", "E", "D"],
+  "cases": {
+    "A": {
+      "title": "规格契约流水线",
+      "rank": 1,
+      "total_score": 44.4,
+      "raw_design_score_R": 59.2,
+      "evidence_discounted_score_A": 44.4,
+      "evidence_discounted_score_A_exact": 44.40,
+      "uncertainty_U": 12.0,
+      "interval_exact": [32.40, 56.40],
+      "interval_reported": [32.4, 56.4],
+      "gap_to_leader_exact": 0.00,
+      "meets_A_gte_45": false,
+      "gap_to_shortlist_threshold_exact": -0.60,
+      "gates_all_pass_design": true,
+      "gates": {
+        "G1": {"status": "pass_design", "evidence": "A:L24-L30,L82,L100（唯一权威仓库文件、单状态机、manifest 仅 archive 原子更新）", "pending": "实现后以测试证明无第二写入口与旁路；导入只生成 draft"},
+        "G2": {"status": "pass_design", "evidence": "A:L34,L82,L99-L101,L133-L139（prove/archive 当前树重跑、非作者 review、自审拒绝、哈希链/事务）", "pending": "本地 --by 只归因、无签名；独立身份要 CI/保护分支锚定；负例未实跑"},
+        "G3": {"status": "pass_design", "evidence": "A:L10-L12,L34,L144-L148（stdlib、离线、无 LLM、argv 不经 shell、环境白名单）", "pending": "未断网实跑；上游导入不在 v0.1；开放文本可携带"},
+        "G4": {"status": "pass_design", "evidence": "A:L82,L100,L105-L111,L138-L139（adopt/baseline、delta、CAS、前后快照、事务/doctor 恢复）", "pending": "自动 revert 与多能力修订 v0.2+；崩溃/并发未演练；回滚依赖快照+Git"},
+        "G5": {"status": "pass_design", "evidence": "A:L3,L127,L134-L140,L146,L160（E1 自标、诚实边界、不冒充官方、不复制受限内容）", "pending": "最终文本逐条核验宣称；当前未见世界级/第一等事实性宣称"}
+      },
+      "dimensions": {
+        "D1": {"name": "意图与变更清晰度", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "A:L8-L22,L30（定位/目标/非目标/场景；批后改 amend 批准失效；纯文档 delta NONE）", "gap": "无真实用户复述或实测；验收失败判定以示例呈现"},
+        "D2": {"name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "A:L26-L30,L82,L98-L101,L139（C/R/AC/T/Run/Review 稳定 ID、Touch、trace 正反查、孤儿/过期检查）", "gap": "未实跑；多能力修订 v0.3；changes 合入前不参与 trace 的边界待证"},
+        "D3": {"name": "独立验证强度", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "A:L34,L82,L99-L101,L133-L139,L152（prove/archive 重跑、哈希绑定、非作者 Review、自审拒绝、负例）", "gap": "本地 --by 仅归因、无签名；测试有效性依赖非作者评审；无 E2/E3"},
+        "D4": {"name": "开发者体验与认知负担", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "A:L88-L101,L107-L111,L148,L152（init→…→archive 主路径、3 模板+1 技能、轻/重共享底座、findings 带 fix）", "gap": "小改仍经 approve/prove/archive 全套门；无用户实测与耗时数据"},
+        "D5": {"name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "A:L82,L100,L105-L111,L138-L139（init --adopt/基线变更、delta、CAS、前后快照、事务/doctor）", "gap": "自动 revert 与多能力修订后置；回滚依赖快照+Git；无崩溃/并发演练"},
+        "D6": {"name": "可扩展性与工具中立", "weight_pct": 8, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "A:L10-L12,L34,L127,L144-L148,L152-L154（stdlib 离线、开放文本、单一技能、明确不声称上游兼容）", "gap": "v0.1 无上游导入器/正式适配或扩展契约，导入仅 v0.2 草案，实际互操作边界未落地"},
+        "D7": {"name": "可维护性与治理", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "A:L82,L144-L148,L152（唯一权威状态机、schema 拒未知、弃用规则、ADR、哈希链/基线、doctor、CI 门、JSON 兼容政策）", "gap": "迁移执行与升级演练 v0.2；迁移/ADR 多数仍停在约定"},
+        "D8": {"name": "落地证据与演进性", "weight_pct": 20, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "A:L150-L160（v0.1 范围与不做项、3 组可复跑验收与负例、证据字段、10–15 人日估算、路线、诚实弱点）", "gap": "零工件/零 E2/E3；估算与验收未运行"}
+      },
+      "self_audit": {"self_R": 56.5, "self_A_exact": 42.375, "delta_self_minus_independent_R": -2.7, "max_abs_dim_delta": 0.5, "overclaim": false, "note": "自评更保守：D3/D4/D7 自评比独立低 0.5，D6 自评比独立高 0.5；未触发总分>=12 或单维>=1.5 阈值。"},
+      "stress_tests": {
+        "S1": {"coverage": "partial", "note": "仅 nonnormative 可 delta:NONE；行为性文案仍走修订/评审（A:L22,L107）"},
+        "S2": {"coverage": "partial", "note": "高敏 design+owner 批、非作者审 AC、负例；无显式威胁模型/设计阶段独立评审（A:L109）"},
+        "S3": {"coverage": "partial", "note": "adopt 基线、全量重跑、快照/CAS/doctor；v0.1 单能力修订、无显式不变量、自动 revert 后置（A:L105-L111,L154）"},
+        "S4": {"coverage": "covered", "note": "批后改 amend→proposal_hash 变批准失效、重批；tree_sha 使证据过期（A:L20,L30,L99-L100）"},
+        "S5": {"coverage": "covered", "note": "任务无复选框；门只认 Run/Review；archive 重跑、非零失败；自审拒收（A:L99-L100,L133）"},
+        "S6": {"coverage": "partial", "note": "不消费上游运行时；schema 入 manifest、未知拒绝、迁移仅检测；导入器 v0.2+（A:L140,L152-L154）"},
+        "S7": {"coverage": "covered", "note": "stdlib 离线无 LLM；prove/archive 本地；config 声明的 argv 检查（A:L34,L144,L152）"},
+        "S8": {"coverage": "partial", "note": "同契约 CAS(base_contract_sha) 拒后到者、锁、rebase；并发 new/编号、非契约文件与跨机无保证（A:L100,L138-L139）"},
+        "S9": {"coverage": "partial", "note": "tree_sha 使旧证据过期、archive 重跑、非作者评审、doctor 哈希链；弱测试只靠评审，本地可重算（A:L134-L139,L160）"}
+      },
+      "conclusion": {
+        "status": "provisional_first_conditional_candidate",
+        "short_zh": "相对最优／条件性候选；未达 45 入围线，不称通过",
+        "cannot_select_yet": ["A=44.4<45", "与 B 差 0.75，远小于 16.97，未显著领先", "全部维 E1、无工件、无复跑", "D6 适配/导入边界与 D5 崩溃/并发演练未落地"]
+      }
+    },
+    "B": {
+      "title": "变更图谱",
+      "rank": 2,
+      "total_score": 43.7,
+      "raw_design_score_R": 58.2,
+      "evidence_discounted_score_A": 43.7,
+      "evidence_discounted_score_A_exact": 43.65,
+      "uncertainty_U": 12.0,
+      "interval_exact": [31.65, 55.65],
+      "interval_reported": [31.7, 55.7],
+      "gap_to_leader_exact": 0.75,
+      "meets_A_gte_45": false,
+      "gap_to_shortlist_threshold_exact": -1.35,
+      "gates_all_pass_design": true,
+      "gates": {
+        "G1": {"status": "pass_design", "evidence": "B:L23-L28,L45,L160（events.ndjson 唯一权威、派生视图可删可重建、单写入口）", "pending": "实现后证明无旁路写；specs 漂移先报错再覆盖"},
+        "G2": {"status": "pass_design", "evidence": "B:L34-L45,L50-L52,L129-L135,L149-L150（EV 绑定、归档重跑、审批随 rev_hash 失效、7 条负例）", "pending": "本地 --by 只归因；review 到 v0.2；保护分支 CI 是唯一组织锚点"},
+        "G3": {"status": "pass_design", "evidence": "B:L47-L52,L159-L162（纯 stdlib、离线、TOML/MD/JSON、技能只是提示）", "pending": "未断网实跑；三 OS × Python 测试目标未建"},
+        "G4": {"status": "pass_design", "evidence": "B:L23-L28,L97,L129-L135,L148-L155（adopt/genesis 基线、INV、逐 REQ 三方合并、revert、事件提交点）", "pending": "v0.1 无自动 rebase/revert/review；整树哈希成本未实测"},
+        "G5": {"status": "pass_design", "evidence": "B:L3,L11,L149-L155,L159-L162,L172（E1 标注、边界、MIT/NOTICE、不冒充官方、明确不作世界级宣称）", "pending": "最终文档逐条对账宣称与证据"}
+      },
+      "dimensions": {
+        "D1": {"name": "意图与变更清晰度", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "B:L5-L19,L68（定位/目标/非目标、用户、场景、proposal 四节与失败判定）", "gap": "无真实样例或用户复述"},
+        "D2": {"name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "B:L23-L45,L84-L97,L125-L135,L154（事件账本+派生、CHG/REQ/AC/INV/TASK/EV、covers/verify/scope、trace、三方合并）", "gap": "未实跑；事件重放/图缓存与多版本性能未验"},
+        "D3": {"name": "独立验证强度", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "B:L34-L45,L50-L52,L129-L135,L149-L150,L166（归档当前树重跑、EV 绑定、状态分列、审批失效、7 条负例）", "gap": "本地 --by 只归因；review 到 v0.2；未实测、无签名身份"},
+        "D4": {"name": "开发者体验与认知负担", "weight_pct": 10, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "B:L49-L52,L62-L84,L99-L113,L127,L172（主路径经 next、错误带 fix、轻/重同底座；有 exempt 轻路径）", "gap": "9 命令/8 对象/事件溯源心智模型；delta.md 与 tasks.toml/change.toml 两套语法；小改仍 prove+approve+archive；首版 4–6k 行"},
+        "D5": {"name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "B:L23-L28,L97,L129-L135,L148-L155,L168（基线、INV 自动门禁、三方合并、revert、事件提交点、锁/哈希链/doctor）", "gap": "v0.1 不含自动 rebase/revert/review；整树哈希成本高；无真实演练"},
+        "D6": {"name": "可扩展性与工具中立", "weight_pct": 8, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "B:L47-L52,L159-L162,L168（纯 stdlib/离线/开放文本/单技能/不冒充）", "gap": "上游导入导出仅 v0.3 单向，首版无扩展/适配契约可证"},
+        "D7": {"name": "可维护性与治理", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "B:L33-L39,L157-L162（单账本/单状态机、只增、format_version/upcaster、migrate dry-run、ADR、CI 目标）", "gap": "迁移/多版本未演练；CI 与模板 registry 未建"},
+        "D8": {"name": "落地证据与演进性", "weight_pct": 20, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "B:L150-L155,L164-L168,L172-L174（v0.1 范围、7 条负例、unittest+E2E、证据字段、迭代路线、诚实弱点）", "gap": "零工件；3–4 人周/4–6k 行估算偏大未验；无 E2/E3"}
+      },
+      "self_audit": {"self_R": 59.0, "self_A_exact": 44.25, "delta_self_minus_independent_R": 0.8, "max_abs_dim_delta": 0.5, "overclaim": false, "note": "自评 R=59.0 比独立 R 高 0.8；唯一差为 D6：自评 3 而独立 2.5。未触发阈值，不记 overclaim。"},
+      "stress_tests": {
+        "S1": {"coverage": "partial", "note": "exempt docs-only 轻路径存在；仍须 prove+approve+archive；界面文案若不在 docs 无豁免（B:L68,L127）"},
+        "S2": {"coverage": "partial", "note": "proposal 必写 2 备选，INV/重跑门；无风险分级，review 到 v0.2（B:L68,L168）"},
+        "S3": {"coverage": "covered", "note": "adopt 基线、INV scope 自动门禁、逐 REQ 三方合并、revert；v0.1 无 auto rebase/revert/review（B:L129-L135,L168）"},
+        "S4": {"coverage": "covered", "note": "改 delta/tasks→rev_hash 变批准失效、须 check+重批；归档后新变更/revert（B:L45,L131）"},
+        "S5": {"coverage": "covered", "note": "任务/AC 无人工状态；archive 重跑只认当次 EV；LLM 报告不能写 pass（B:L149,L39）"},
+        "S6": {"coverage": "partial", "note": "format_version/upcaster/migrate dry-run 有设计；上游单向导入 v0.3（B:L162,L168）"},
+        "S7": {"coverage": "covered", "note": "纯 stdlib 离线；内核执行本地 checks；技能仅提示（B:L50,L52,L162）"},
+        "S8": {"coverage": "covered", "note": "base_seq 拒归档、逐 REQ 冲突文件、不自动文本合并、O_EXCL+fsync、账本分叉 doctor 报错；rebase v0.2（B:L133,L152）"},
+        "S9": {"coverage": "partial", "note": "整树/根/审批哈希、重跑、不变量；弱测试或合谋靠评审，review 在 v0.2；本地可重算（B:L149-L151,L133）"}
+      },
+      "conclusion": {
+        "status": "provisional_second_backup",
+        "short_zh": "暂定第二／备选；未达 45，不称通过",
+        "cannot_select_yet": ["A=43.7<45", "与 A 差 0.75，不显著", "D4 认知负担、D6 适配/导入未解", "全部 E1、无工件"]
+      }
+    },
+    "C": {
+      "title": "验证内核",
+      "rank": 3,
+      "total_score": 42.8,
+      "raw_design_score_R": 57.0,
+      "evidence_discounted_score_A": 42.8,
+      "evidence_discounted_score_A_exact": 42.75,
+      "uncertainty_U": 12.0,
+      "interval_exact": [30.75, 54.75],
+      "interval_reported": [30.8, 54.8],
+      "gap_to_leader_exact": 1.65,
+      "meets_A_gte_45": false,
+      "gap_to_shortlist_threshold_exact": -2.25,
+      "gates_all_pass_design": true,
+      "gates": {
+        "G1": {"status": "pass_design", "evidence": "C:L21-L31（封存契约+账本+内容寻址对象唯一权威；spec/design/tasks 为派生视图；状态由 reducer 重算）", "pending": "实现后证明派生视图不回写真相、无手写状态副通道"},
+        "G2": {"status": "pass_design", "evidence": "C:L9,L25-L31,L35-L39,L105,L124-L132,L149-L153（非 LLM 门、oracle/code digest、RED/GREEN、封存、探针与独立评审设计）", "pending": "M0 不含 probe/amend/review；本地 --as 可伪造；强隔离靠 CI 身份/见证密钥"},
+        "G3": {"status": "pass_design", "evidence": "C:L10-L11,L35-L38,L158（stdlib、离线、开放 TOML/JSON/MD、无 YAML）", "pending": "未断网实跑；外部测试命令需仓库提供"},
+        "G4": {"status": "pass_design", "evidence": "C:L132,L153,L158,L162-L164（baseline 证据、E_BASE_MOVED、锁/temp+rename/事务/doctor；Brownfield/并发/回滚列入迭代3）", "pending": "M0 未含 Brownfield baseline 与并发/回滚，不能凭 M0 宣布 G4 通过"},
+        "G5": {"status": "pass_design", "evidence": "C:L3,L11,L17,L148-L154,L158,L168（E1、诚实边界、许可、不复制、无世界级事实宣称）", "pending": "最终文本核对"}
+      },
+      "dimensions": {
+        "D1": {"name": "意图与变更清晰度", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "C:L5-L17,L148（定位/目标/非目标、角色与场景、失败边界）", "gap": "无真实用户复述；契约完整性自认不可证"},
+        "D2": {"name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "C:L21-L31,L99-L105,L124-L132,L148（封存契约、义务/REQ/AC/检查绑定、摘要、投影 trace、stale）", "gap": "未实跑；归档后多版本链路未验证"},
+        "D3": {"name": "独立验证强度", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "C:L25-L31,L35-L39,L102-L105,L124-L132,L148-L153（非 LLM 门、oracle/code digest、RED/GREEN 同 oracle、探针、独立复跑、6 条负例）", "gap": "M0 明确无 probe/amend/review；本地 --as 自报；探针为抽样；无实跑"},
+        "D4": {"name": "开发者体验与认知负担", "weight_pct": 10, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "C:L17,L107-L124,L158,L168（主/轻路径与错误 hint；作者明言契约先行比写码更重）", "gap": "重路径约 8 步骤、轻路径 5 步仍 RED；5 类角色；≤5 命令是迭代 3 目标，无实测"},
+        "D5": {"name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "C:L132,L158,L162,L164,L168（baseline 证据、锁/事务/E_BASE_MOVED 有设计；Brownfield/并发/回滚列迭代3）", "gap": "M0 不含 baseline 与 rollback/concurrency；稀疏测试下的遗留行为保护未展开"},
+        "D6": {"name": "可扩展性与工具中立", "weight_pct": 8, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "C:L10-L11,L35-L38,L158,L164（stdlib、离线、开放 TOML/JSON/MD、无 YAML）", "gap": "无扩展/适配契约，上游导入仅迭代3；跨平台/多执行者未证"},
+        "D7": {"name": "可维护性与治理", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "C:L35-L36,L158,L160-L164（内容寻址对象/哈希链账本、schema_version、doctor migrate 备份/预演、ADR、semver、角色/policy）", "gap": "长期多版本迁移未演练；amend 仅迭代2"},
+        "D8": {"name": "落地证据与演进性", "weight_pct": 20, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "C:L160-L164,L168（2 周 M0、范围与不做项、6 个必须拦住的负例、真实 RED→GREEN→archive、演进指标）", "gap": "零工件；未列显式测试运行命令；M0 外能力均未运行"}
+      },
+      "self_audit": {"self_R": 57.8, "self_A_exact": 43.35, "delta_self_minus_independent_R": 0.8, "max_abs_dim_delta": 0.5, "overclaim": false, "note": "自评 R=57.8 比独立 R 高 0.8；唯一差为 D6（自评 3，独立 2.5）。未触发阈值。"},
+      "stress_tests": {
+        "S1": {"coverage": "covered", "note": "低风险义务可免 RED 但须写理由与检查；轻路径示例为文档链接（C:L17,L124）"},
+        "S2": {"coverage": "covered", "note": "critical 义务：封存契约、RED/GREEN、探针、独立复跑评审（C:L17,L130,L162）"},
+        "S3": {"coverage": "partial", "note": "baseline 证据/锁/事务/E_BASE_MOVED 有设计；M0 无 baseline，Brownfield/并发/回滚到迭代3（C:L132,L162,L168）"},
+        "S4": {"coverage": "covered", "note": "amend 分类收紧/放宽/删除，证据重置，放宽需独立批+重证；M0 不含 amend，迭代2（C:L132,L162）"},
+        "S5": {"coverage": "covered", "note": "状态由账本+摘要重算；[x]/自述不参与；pass/forbid/skip 严判；exit 0 未命中通过条件不记 pass（C:L21,L105,L126）"},
+        "S6": {"coverage": "partial", "note": "schema_version+doctor 迁移预演/备份；上游导入迭代3（C:L158,L164）"},
+        "S7": {"coverage": "covered", "note": "stdlib 离线；L1 纯内核/L2 本地 runner；无网络（C:L35-L38,L158）"},
+        "S8": {"coverage": "partial", "note": "排他锁、临时文件+rename、事务、E_BASE_MOVED/doctor；多写者合并语义未展开，锁只本地（C:L35,L153,L158）"},
+        "S9": {"coverage": "covered", "note": "oracle_digest 锁测试；改测试→RED/GREEN 不匹配；探针抓弱断言；amend 分类重证；M0 暂无 probe（C:L105,L132,L148）"}
+      },
+      "conclusion": {
+        "status": "not_shortlisted_strong_verification_design",
+        "short_zh": "未达入围线；验证设计最强但 D4/D5/D6 缺口与 M0 外置能力拖累",
+        "cannot_select_yet": ["A=42.8<45", "M0 不含 probe/amend/review/baseline", "全部 E1、无工件", "D4/D5/D6 为 2.5"]
+      }
+    },
+    "D": {
+      "title": "协议与适配器联邦",
+      "rank": 5,
+      "total_score": 41.9,
+      "raw_design_score_R": 55.8,
+      "evidence_discounted_score_A": 41.9,
+      "evidence_discounted_score_A_exact": 41.85,
+      "uncertainty_U": 12.0,
+      "interval_exact": [29.85, 53.85],
+      "interval_reported": [29.9, 53.9],
+      "gap_to_leader_exact": 2.55,
+      "meets_A_gte_45": false,
+      "gap_to_shortlist_threshold_exact": -3.15,
+      "gates_all_pass_design": true,
+      "gates": {
+        "G1": {"status": "pass_design", "evidence": "D:L22-L34,L114（内容原生路径唯一 owner、状态/证据 .helix 单状态机、合同只存指针与摘要）", "pending": "两层权威边界须以 OWNER_OVERLAP/DRIFTED 测试证明；不得退化为双真相"},
+        "G2": {"status": "pass_design", "evidence": "D:L29-L34,L39,L76,L86-L94,L117（prove/verify 非 LLM 门、真实退出码、树/规范摘要、review policy）", "pending": "本地哈希可重算，强信任靠 CI/保护分支；v0.1 只有 manual，适配器门未验"},
+        "G3": {"status": "pass_design", "evidence": "D:L7-L9,L39,L118,L128（stdlib 离线、manual 完整闭环、上游缺失保持 pending 不伪造归档）", "pending": "未断网实跑；上游工具可用性未验证"},
+        "G4": {"status": "pass_design", "evidence": "D:L22-L34,L76,L98-L100,L116-L119,L158（baseline_tree/docs 钉版、DRIFTED/STALE、archive requested/succeeded、doctor、事件冲突）", "pending": "语义合并/回滚交上游或 Git，无行为测试基线；不同后端保障不一致"},
+        "G5": {"status": "pass_design", "evidence": "D:L3,L117,L120,L135,L139（E1、边界、许可、不冒充、无世界级事实宣称）", "pending": "最终宣称对账"}
+      },
+      "dimensions": {
+        "D1": {"name": "意图与变更清晰度", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "D:L7-L18,L32,L96-L100（目标/非目标、画像、场景、轻/重/降级路径、状态与失败条件）", "gap": "无真实端到端样例；两层真相的阅读成本高"},
+        "D2": {"name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "D:L22-L34,L62-L76,L86-L94（稳定 AC+锚点、事件 DAG、docs/tree digest、trace、ANCHOR_MISSING/DRIFTED/STALE）", "gap": "未实跑；锚点依赖上游标题，断锚需人工重钉"},
+        "D3": {"name": "独立验证强度", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "D:L29-L34,L39,L76,L86-L94,L117,L128（非 LLM 门、真实退出码、树/规范摘要、review policy、负例）", "gap": "本地哈希可重算；无强身份；v0.1 只有 manual，适配器门未验证"},
+        "D4": {"name": "开发者体验与认知负担", "weight_pct": 10, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "D:L38-L42,L78-L100,L135,L158（统一 CLI、manual 轻路径、稳定错误码；作者自认要学两套工具、轻变重）", "gap": "6 命令轻路径仍要 plan/prove/verify/archive；上游工具+协议两套概念；无可用性实测"},
+        "D5": {"name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "D:L22-L34,L76,L98-L100,L116-L119,L158（baseline_tree/docs 钉版、漂移/过期、archive pending、doctor、事件冲突）", "gap": "无行为测试基线；内容合并/语义回滚依赖上游或 Git；Spec Kit 只能封存+tag"},
+        "D6": {"name": "可扩展性与工具中立", "weight_pct": 8, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "D:L24-L30,L36-L42,L113-L120,L124,L128-L130,L158（stdlib/离线/manual、声明式适配器 SDK、版本范围 fail-closed、金样夹具、开放协议）", "gap": "适配器 v0.2–v0.3 未建；manual 之外多执行者未证"},
+        "D7": {"name": "可维护性与治理", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "D:L38-L39,L120-L124,L158（协议/合同 schema 版本、N-1、migrate dry-run、ADR、适配器锁/夹具、doctor、事件 DAG）", "gap": "无升级/损坏/并发演练；适配器治理未落地"},
+        "D8": {"name": "落地证据与演进性", "weight_pct": 20, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "D:L126-L131,L158（v0.1 manual + 负例验收；§14 称“首版含 OpenSpec 适配器”而 §11 称 v0.2 才加，范围表述冲突）", "gap": "首个可运行版只有 manual，联邦价值推迟；未列显式测试命令；无工件/E2/E3"}
+      },
+      "self_audit": {"self_R": 58.8, "self_A_exact": 44.1, "delta_self_minus_independent_R": 3.0, "max_abs_dim_delta": 0.5, "overclaim": false, "note": "自评比独立 R 高 3.0：D4 与 D8 自评各高 0.5；未达总分>=12 或单维>=1.5 的 overclaim 阈值，但属偏乐观，记录在案。"},
+      "stress_tests": {
+        "S1": {"coverage": "covered", "note": "manual 轻路径 new→plan→prove→verify→archive，免独立评审；6 命令+两套工具负担（D:L98）"},
+        "S2": {"coverage": "partial", "note": "policy 可要求 review/CI；通用门，无威胁建模/风险分级，依赖上游（D:L99,L114）"},
+        "S3": {"coverage": "partial", "note": "plan 钉 docs/baseline_tree、漂移/过期/归档 pending；无行为测试基线，语义合并/回滚交上游/Git（D:L99-L100,L116-L119）"},
+        "S4": {"coverage": "partial", "note": "改上游文档→DRIFTED，plan --revise 重钉并废证据；无变更分类/审批细化（D:L32-L34,L98-L99）"},
+        "S5": {"coverage": "covered", "note": "prove 只写证据不改状态；verify 只认有效证据；DRIFTED/STALE 降级（D:L32,L29,L117）"},
+        "S6": {"coverage": "covered", "note": "适配器版本范围/锁/ADAPTER_UNTESTED fail-closed/金样夹具/migrate dry-run；适配器 v0.2–v0.3（D:L114-L115,L124,L129-L130）"},
+        "S7": {"coverage": "covered", "note": "协调器无网络；manual 完整离线；上游缺失保持 archive pending，不伪造归档（D:L39,L118,L128）"},
+        "S8": {"coverage": "partial", "note": "事件 DAG：不可交换状态事件 CONFLICT+解决事件，不 last-write-wins；内容冲突交 Git，锁仅同机（D:L28-L34,L119）"},
+        "S9": {"coverage": "partial", "note": "证据哈希/DAG、tree_digest 使改测试 stale；true/弱断言无法证伪，本地可重算；强锚靠 CI（D:L29,L117,L128）"}
+      },
+      "conclusion": {
+        "status": "not_shortlisted_thin_protocol_design",
+        "short_zh": "未达入围线；D6 最开放，但首版仅 manual、D4/D5/D8 缺口",
+        "cannot_select_yet": ["A=41.9<45", "D4/D5/D8 各 2.5", "首版无适配器与联邦价值", "D8 内部对首版范围表述冲突"]
+      }
+    },
+    "E": {
+      "title": "风险自适应双轨",
+      "rank": 4,
+      "total_score": 42.0,
+      "raw_design_score_R": 56.0,
+      "evidence_discounted_score_A": 42.0,
+      "evidence_discounted_score_A_exact": 42.00,
+      "uncertainty_U": 12.0,
+      "interval_exact": [30.00, 54.00],
+      "interval_reported": [30.0, 54.0],
+      "gap_to_leader_exact": 2.40,
+      "meets_A_gte_45": false,
+      "gap_to_shortlist_threshold_exact": -3.00,
+      "gates_all_pass_design": true,
+      "gates": {
+        "G1": {"status": "pass_design", "evidence": "E:L22-L30,L24（.helix 唯一权威、单状态机、revision CAS、三轨只是策略配置）", "pending": "实现后验证锁/CAS 与无旁路写"},
+        "G2": {"status": "pass_design", "evidence": "E:L28-L30,L42-L50,L74,L82,L102-L104（确定性门、哈希绑定、五态、D 轨 RED/双批/终审）", "pending": "本地 --as 仅归因；v0.1 不做完整 RED 登记/聚合棘轮；需 CI 锚定"},
+        "G3": {"status": "pass_design", "evidence": "E:L10-L11,L54,L74,L110（stdlib/离线/开放文本/不绑模型）", "pending": "未断网实跑"},
+        "G4": {"status": "pass_design", "evidence": "E:L24-L30,L44-L50,L70,L102-L105,L116（基线/头哈希、CAS、归档锁、pre-image 回滚、scope 重算升档）", "pending": "无三方合并/语义 revert，源码合并交 Git/单写者；未演练"},
+        "G5": {"status": "pass_design", "evidence": "E:L3,L102-L106,L110-L112,L124（E1、诚实边界、许可、不冒充、无世界级事实宣称）", "pending": "最终宣称与阈值校准记录核对"}
+      },
+      "dimensions": {
+        "D1": {"name": "意图与变更清晰度", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "E:L7-L18,L28-L50,L96-L106（目标/非目标、画像、三轨规则、失败与降级判定）", "gap": "无真实样例；阈值/信号未校准"},
+        "D2": {"name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "E:L24-L26,L70,L74（REQ/AC/Task/EV/Approval/Review/Risk/Archive 显式关系、trace REQ|CHG|--path、悬空引用非零）", "gap": "未实跑；无抽样查询结果"},
+        "D3": {"name": "独立验证强度", "weight_pct": 15, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "E:L28-L30,L42-L50,L74,L82,L102-L104（确定性门、五态、绑定 revision/track/policy/spec/risk+baseline/head/输入清单/工具、D 轨 RED+双批+终审）", "gap": "L/S 无 RED/独立复跑；本地 --as 仅归因；v0.1 不做完整 RED 登记；无实测"},
+        "D4": {"name": "开发者体验与认知负担", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "E:L34-L38,L44-L46,L74-L82,L106,L116（L 六命令、无 design/tasks/人工批准；三轨共用底座；codes/next；风险分层）", "gap": "13 命令 + policy/risk/floor/棘轮概念；阈值未校准；L≤6 与耗时未实测"},
+        "D5": {"name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "E:L24-L30,L44-L50,L70,L102-L105,L116（base/head 哈希、基准清单、CAS、归档全局锁、pre-image 回滚、scope 重算升档）", "gap": "无三方合并/语义 revert；多人写需 Git/worktree/单写者；隐式不变量只靠回归；未演练"},
+        "D6": {"name": "可扩展性与工具中立", "weight_pct": 8, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "E:L10-L11,L54,L74,L110-L112,L118（stdlib/离线、单一权威、开放文本、只读适配边界成文）", "gap": "v0.1 无上游导入器/扩展契约；跨执行者未证"},
+        "D7": {"name": "可维护性与治理", "weight_pct": 10, "s": 3, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "E:L46,L54,L108-L112（单一状态机、schema/policy 版本与 policy_hash、ADR、doctor、revision CAS、CI/测试计划）", "gap": "schema 迁移/聚合棘轮 v0.1 暂不做；升级/损坏演练未做"},
+        "D8": {"name": "落地证据与演进性", "weight_pct": 20, "s": 2.5, "e": 0.75, "u": 0.60, "evidence_level": "E1", "evidence": "E:L94,L114-L118,L122（v0.1 三轨 13 命令+scope+CAS+原子归档/回滚+JSON，约 3 周/2.5–3.5k 行；6 负例；聚合棘轮等后置）", "gap": "首版范围偏大、是否“最小纵切”存疑；核心差异化之一预算棘轮未入 v0.1；无工件"}
+      },
+      "self_audit": {"self_R": 59.0, "self_A_exact": 44.25, "delta_self_minus_independent_R": 3.0, "max_abs_dim_delta": 0.5, "overclaim": false, "note": "自评比独立 R 高 3.0：D4 自评 2.5 低于独立 3；D5/D6/D8 自评各高 0.5。未达 overclaim 阈值，记录为偏乐观。"},
+      "stress_tests": {
+        "S1": {"coverage": "covered", "note": "L 轨 6 命令、无 design/tasks/人工批准；改文案示例（E:L78）"},
+        "S2": {"coverage": "covered", "note": "D 轨：2–3 备选+威胁/权限/数据流+回滚迁移+双批+RED+终审（E:L37,L82）"},
+        "S3": {"coverage": "partial", "note": "D 轨回滚/迁移+全回归+风险 scope；CAS 只拒冲突，无三方合并/语义 revert，源码合并交 Git（E:L82,L104-L105）"},
+        "S4": {"coverage": "covered", "note": "revision+1 重入 routed；改规格/审批/轨道即旧证据失效；升档自动废旧批（E:L30,L48-L50）"},
+        "S5": {"coverage": "covered", "note": "聊天/勾选不入状态；proven 由 CLI 投影；fail/stale/missing 阻断（E:L28-L30,L102）"},
+        "S6": {"coverage": "partial", "note": "schema/policy 版本、只读导入后置；升级仅备份/拒绝（E:L112,L118）"},
+        "S7": {"coverage": "covered", "note": "stdlib 离线；本地 CLI/证据；无网络依赖（E:L54,L74,L110）"},
+        "S8": {"coverage": "partial", "note": "revision CAS 拒绝、归档全局锁、pre-image 回滚；不管源码合并，多人靠 Git/worktree/单写者（E:L30,L50,L104-L105）"},
+        "S9": {"coverage": "partial", "note": "输入清单/输出哈希、改测试即 stale、D 轨审测试 diff+RED；无探针/哈希链，弱断言与共谋本地不可防（E:L70,L102-L104,L110）"}
+      },
+      "conclusion": {
+        "status": "not_shortlisted_risk_adaptive_design",
+        "short_zh": "未达入围线；L 轨体验设计最好，但 D5/D6/D8 缺口且 v0.1 范围偏大",
+        "cannot_select_yet": ["A=42.0<45", "D5/D6/D8 各 2.5", "v0.1 三轨 13 命令偏大、预算棘轮后置", "全部 E1、无工件"]
+      }
+    }
+  },
+  "self_audit_summary": {
+    "overclaim_threshold": {"total_R_delta_gte": 12, "any_dim_delta_gte": 1.5},
+    "any_overclaim_flagged": false,
+    "note": "五案自评均未达 overclaim 阈值；D、E 自评总分较独立 R 高 3.0，属偏乐观但不构成 overclaim；A 自评更保守。",
+    "rows": {
+      "A": {"self_R": 56.5, "self_A_exact": 42.375, "independent_R": 59.2, "delta_self_minus_independent_R": -2.7, "max_abs_dim_delta": 0.5},
+      "B": {"self_R": 59.0, "self_A_exact": 44.25, "independent_R": 58.2, "delta_self_minus_independent_R": 0.8, "max_abs_dim_delta": 0.5},
+      "C": {"self_R": 57.8, "self_A_exact": 43.35, "independent_R": 57.0, "delta_self_minus_independent_R": 0.8, "max_abs_dim_delta": 0.5},
+      "D": {"self_R": 58.8, "self_A_exact": 44.1, "independent_R": 55.8, "delta_self_minus_independent_R": 3.0, "max_abs_dim_delta": 0.5},
+      "E": {"self_R": 59.0, "self_A_exact": 44.25, "independent_R": 56.0, "delta_self_minus_independent_R": 3.0, "max_abs_dim_delta": 0.5}
+    }
+  },
+  "targeted_verification": [
+    {"id": "T1", "applies_to": ["A", "B"], "claim": "G2/G4 与 D3/D5/D8 的 4 档资格", "action": "在首版 M0 上注入 S5/S9/S8 负例并独立复跑：失败测试、伪完成、篡改证据、改测试、并发归档冲突、模拟中断恢复；记录退出码、哈希与原始日志。", "owner": "lead 指定独立执行者；A/B 作者提供可复跑入口", "deadline": "首版验收前", "evidence_uplift": "若 E3，可在相关维重评至 4 档；失败则维持或下调"},
+    {"id": "T2", "applies_to": ["A", "B"], "claim": "D4 认知负担与 B 的 2.5 档判定", "action": "同一批新用户（或独立 Agent 执行者）仅凭 README/--help 完成 S1 文案与 S2 高风险纵切：记录命令数、手改内部文件数、耗时、求助次数；A/B 同题。", "owner": "lead 指定独立测试者；A/B 作者仅提供说明", "deadline": "首版验收前", "evidence_uplift": "真实用户测试可支撑 D4 的 4 档；不达标维持 2.5/3"}
+  ],
+  "limitations": [
+    "本轮为纯设计级评审：五案均无实现、无测试、无 E2/E3 证据；所有分数最高 3 档，A<45 不构成入围或通过。",
+    "A=44.40 距 45 仅 0.6；若 H2 等实测证据出现，A 可凭 S1/S2 用户测试或 M0 负例复跑提升 D3/D4/D5/D8 至 4 档；本表不预支该等分数。",
+    "A 的 D6=2.5 是关键边界判断：若 lead 把上游导入/多工具适配列为 v0.1 硬需求，则 A 不满足该范围；按 BRIEF 当前首版要求，不将上游运行时兼容列为硬门槛。",
+    "D/E 自评较独立 R 高 3.0，但未达 overclaim 阈值；仅记录偏差，不用自评调整独立分。"
+  ]
+}

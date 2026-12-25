@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "gates": [
+    {
+      "id": "tests",
+      "command": "python -m unittest discover -s tests -q",
+      "acceptance": ["AC-002.1", "AC-002.2"],
+      "description": "Unit tests for invalid expense inputs after the copy clarification."
+    }
+  ]
+}
