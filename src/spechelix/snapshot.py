@@ -46,6 +46,7 @@ class ReadScope:
     source_collect_seconds: float = 0.0
     last_retry_reason: str = ""
     _claimed: bool = field(default=False, init=False, repr=False)
+    _active: bool = field(default=False, init=False, repr=False)
     _source: SourceSnapshot | None = field(default=None, init=False, repr=False)
 
     def claim(self, workspace: Workspace) -> None:
@@ -58,12 +59,20 @@ class ReadScope:
         if workspace.root.resolve() != self.workspace.root.resolve():
             raise ValueError("ReadScope belongs to a different workspace; create a new ReadScope.")
         self._claimed = True
+        self._active = True
+
+    def close(self) -> None:
+        """End the single operation; the snapshot is no longer readable."""
+
+        self._active = False
 
     def source_once(self) -> SourceSnapshot:
         """Return this scope's source snapshot, collecting it lazily once."""
 
-        if not self._claimed:
-            raise RuntimeError("ReadScope must be claimed by a SpecHelix.check() operation first.")
+        if not self._claimed or not self._active:
+            raise RuntimeError(
+                "ReadScope is not active; it must be claimed by a running SpecHelix.check() operation."
+            )
         self.source_requests += 1
         if self.per_change_fallback:
             return self._collect()

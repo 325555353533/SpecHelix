@@ -428,7 +428,10 @@ class SpecHelix:
         read_scope.claim(self.ws)
         diagnostics_active = fingerprint_diagnostics_active()
         started_ns = time.perf_counter_ns() if diagnostics_active else 0
-        reports = [evaluate_change(self.ws, cid, scope=read_scope) for cid in ids]
+        try:
+            reports = [evaluate_change(self.ws, cid, scope=read_scope) for cid in ids]
+        finally:
+            read_scope.close()
         if diagnostics_active:
             record_diagnostic_timing("total", started_ns)
         return reports
@@ -1134,10 +1137,9 @@ class SpecHelix:
                 stderr_bytes = (stderr_bytes + b"\n" + timed_out_message.encode("utf-8")).strip()
             duration_ms = int((time.monotonic() - started_monotonic) * 1000)
 
-            try:
-                report_bytes: bytes | None = report_path.read_bytes()
-            except FileNotFoundError:
-                report_bytes = None
+            report_bytes: bytes | None = (
+                report_path.read_bytes() if report_path.is_file() else None
+            )
             report_sha = _sha256_bytes(report_bytes) if report_bytes is not None else None
             counts, result_error = validate_report_bytes(report_bytes, gate.report_format)
             result_ok, result_error = green_result(counts, result_error)
@@ -1159,10 +1161,12 @@ class SpecHelix:
         config_changed = after_state is None or not plan.matches(after_state)
         # Re-read the report bytes after the after-state strict read. If the
         # report changed between validation and digesting, this gate is invalid.
-        try:
-            report_after_sha = _sha256_bytes(report_path.read_bytes())
-        except OSError:
-            report_after_sha = None
+        report_after_sha: str | None = None
+        if report_path.is_file():
+            try:
+                report_after_sha = _sha256_bytes(report_path.read_bytes())
+            except OSError:
+                report_after_sha = None
         report_changed = report_after_sha != report_sha
         # Keep the v0.4 evidence key set stable: config/plan drift is reported
         # through the existing fingerprint_changed flag, not a new field.
@@ -1234,8 +1238,6 @@ class SpecHelix:
             detail = unexpected
         elif input_state_changed:
             detail = after_error or "workspace changed while the gate ran; evidence is invalid"
-        elif config_changed:
-            detail = "gate inputs or configuration changed while the gate ran; evidence is invalid"
         elif outcome is not None and outcome.launch_error:
             detail = f"could not start gate command: {outcome.launch_error}"
         elif returncode != 0:
@@ -1412,6 +1414,83 @@ class SpecHelix:
                 "Cannot archive: re-verification evidence is missing from the artifact snapshot.",
                 exit_code=1,
             )
+        # Paths alone are not enough: verify that the actual bytes at each
+        # reverification path are archive-purpose records for this run, and
+        # that their report still exists with the recorded, green content.
+        gates_by_id = {gate.id: gate for gate in report.gates}
+        for item in rerun["results"]:
+            evidence_rel = item["evidence_path"].removeprefix(
+                f".spechelix/changes/{change_id}/"
+            )
+            evidence_bytes = (cdir / evidence_rel).read_bytes()
+            if artifacts.get(evidence_rel) != _sha256_bytes(evidence_bytes):
+                raise HelixError(
+                    f"Cannot archive: re-verification evidence changed after the artifact snapshot for gate '{item['gate']}'.",
+                    exit_code=1,
+                )
+            try:
+                record = json.loads(evidence_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise HelixError(
+                    f"Cannot archive: re-verification evidence for gate '{item['gate']}' cannot be parsed.",
+                    exit_code=1,
+                ) from exc
+            gate_def = gates_by_id.get(item["gate"])
+            report_meta = record.get("report") if isinstance(record, dict) else None
+            report_rel = report_meta.get("path") if isinstance(report_meta, dict) else None
+            if not isinstance(record, dict) or gate_def is None or not isinstance(report_rel, str):
+                raise HelixError(
+                    f"Cannot archive: re-verification evidence for gate '{item['gate']}' has an invalid shape.",
+                    exit_code=1,
+                )
+            if (
+                record.get("purpose") != "archive"
+                or record.get("gate_id") != item["gate"]
+                or record.get("passed") is not True
+                or record.get("result_ok") is not True
+                or record.get("timed_out") is not False
+                or record.get("exit_code") != 0
+                or record.get("recorded_at") != item["recorded_at"]
+                or record.get("fingerprint") != item["fingerprint"]
+                or record.get("command") != gate_def.command
+                or record.get("acceptance") != list(gate_def.acceptance)
+                or report_meta.get("format") != gate_def.report_format
+                or report_rel != gate_def.report_path
+                or report_meta.get("sha256") != item.get("report_sha256")
+            ):
+                raise HelixError(
+                    f"Cannot archive: re-verification evidence for gate '{item['gate']}' does not describe this run's archive-purpose record.",
+                    exit_code=1,
+                )
+            if report_rel not in artifacts:
+                raise HelixError(
+                    f"Cannot archive: structured report for gate '{item['gate']}' is missing from the artifact snapshot.",
+                    exit_code=1,
+                )
+            try:
+                report_bytes = (cdir / report_rel).read_bytes()
+            except OSError as exc:
+                raise HelixError(
+                    f"Cannot archive: structured report for gate '{item['gate']}' cannot be read.",
+                    exit_code=1,
+                ) from exc
+            if _sha256_bytes(report_bytes) != report_meta.get("sha256"):
+                raise HelixError(
+                    f"Cannot archive: structured report for gate '{item['gate']}' no longer matches its re-verification evidence.",
+                    exit_code=1,
+                )
+            counts, report_error = validate_report_bytes(report_bytes, gate_def.report_format)
+            report_ok, report_error = green_result(counts, report_error)
+            if (
+                not report_ok
+                or counts is None
+                or counts.to_dict() != record.get("result")
+                or report_error is not None
+            ):
+                raise HelixError(
+                    f"Cannot archive: structured report for gate '{item['gate']}' is not the green result recorded by this rerun.",
+                    exit_code=1,
+                )
         evidence_artifacts = {
             rel: digest for rel, digest in artifacts.items() if rel.startswith("evidence/")
         }

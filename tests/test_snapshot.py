@@ -12,6 +12,7 @@ from conftest import cdir, make_verified
 import spechelix.snapshot as snapshot_module
 from spechelix import cli
 from spechelix import service as service_module
+from spechelix.evaluation import evaluate_change
 from spechelix.fingerprint import (
     SourceUnstableError,
     bind_change,
@@ -128,6 +129,10 @@ def test_check_status_next_collect_source_once_for_zero_one_and_twenty(
     other = SpecHelix.init(other_root, project="other", agent="generic")
     with pytest.raises(ValueError, match="different workspace"):
         svc.check(scope=ReadScope(other.ws, mode="strict"))
+    # A finished query's snapshot is closed, so the evaluator itself refuses
+    # to accept the scope after check() returned.
+    with pytest.raises(RuntimeError, match="not active"):
+        evaluate_change(svc.ws, "snap-00", scope=shared_scope)
 
     # Verification-only per-change fallback restores the old 20-scan route and
     # produces the same reports.
@@ -289,3 +294,20 @@ def test_default_check_does_not_read_timers_but_diagnostics_do(
         svc.check()
     assert clock.perf_counter_ns_calls >= 1
     assert "total" in diag.timings_ms
+
+
+def test_symlink_vanish_is_an_unstable_source_signal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spechelix import fingerprint as fingerprint_module
+
+    link = tmp_path / "link"
+    link.write_text("placeholder", encoding="utf-8")
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self == link)
+
+    def vanished_readlink(path):
+        raise FileNotFoundError("link vanished")
+
+    monkeypatch.setattr(fingerprint_module.os, "readlink", vanished_readlink)
+    with pytest.raises(SourceUnstableError, match="vanished during collection"):
+        fingerprint_module._hash_file_for_snapshot(link)

@@ -328,3 +328,135 @@ def test_archive_rejects_final_evaluation_using_old_evidence(
     assert calls[0] == 2
     assert not svc.ws.canonical_path("auth").exists(), "no canonical spec may be written on this refusal"
     assert cdir(svc.root, change_id).is_dir()
+
+
+def test_archive_rejects_same_path_old_evidence_substitution(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "strict-archive-content"
+    _five_gate_light_change(svc, change_id)
+    assert svc.prove(change_id)["passed"] is True
+    assert svc.check(change_id)[0].can_archive
+    gates_dir = cdir(svc.root, change_id) / "evidence" / "gates"
+    original_dir_hashes = service_module._dir_hashes
+    mutated = [False]
+
+    def replace_with_old_prove_evidence(path: Path) -> dict[str, str]:
+        if not mutated[0]:
+            for gate_dir in gates_dir.iterdir():
+                files = sorted(gate_dir.glob("*.json"))
+                parsed = [
+                    (file, json.loads(file.read_text(encoding="utf-8"))) for file in files
+                ]
+                old_proof = next(
+                    (file for file, data in parsed if data.get("purpose") == "prove"), None
+                )
+                new_archive = next(
+                    (file for file, data in parsed if data.get("purpose") == "archive"), None
+                )
+                if old_proof is not None and new_archive is not None:
+                    new_archive.write_bytes(old_proof.read_bytes())
+                    mutated[0] = True
+                    break
+        return original_dir_hashes(path)
+
+    monkeypatch.setattr(service_module, "_dir_hashes", replace_with_old_prove_evidence)
+    with pytest.raises(HelixError, match="archive-purpose record"):
+        svc.archive(change_id)
+    assert mutated[0] is True
+    assert not svc.ws.canonical_path("auth").exists()
+
+
+def test_archive_rejects_purpose_flip_before_final_evaluation(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "strict-archive-purpose"
+    _five_gate_light_change(svc, change_id)
+    assert svc.prove(change_id)["passed"] is True
+    gates_dir = cdir(svc.root, change_id) / "evidence" / "gates"
+    original_evaluate = service_module.evaluate_change
+    calls = [0]
+
+    def flip_purpose(workspace, cid, *, scope=None):
+        calls[0] += 1
+        if calls[0] == 2:
+            for path in gates_dir.rglob("*.json"):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if data.get("purpose") == "archive":
+                    data["purpose"] = "prove"
+                    path.write_text(json.dumps(data), encoding="utf-8")
+        return original_evaluate(workspace, cid, scope=scope)
+
+    monkeypatch.setattr(service_module, "evaluate_change", flip_purpose)
+    with pytest.raises(HelixError, match="archive-purpose record"):
+        svc.archive(change_id)
+    assert calls[0] == 2
+    assert not svc.ws.canonical_path("auth").exists()
+
+
+def test_archive_rejects_report_deleted_after_final_evaluation(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "strict-archive-report"
+    _five_gate_light_change(svc, change_id)
+    assert svc.prove(change_id)["passed"] is True
+    gates_dir = cdir(svc.root, change_id) / "evidence" / "gates"
+    original_dir_hashes = service_module._dir_hashes
+    mutated = [False]
+
+    def delete_report(path: Path) -> dict[str, str]:
+        if not mutated[0]:
+            for gate_dir in gates_dir.iterdir():
+                files = sorted(gate_dir.glob("*.json"))
+                archive_file = next(
+                    (
+                        file
+                        for file in files
+                        if json.loads(file.read_text(encoding="utf-8")).get("purpose") == "archive"
+                    ),
+                    None,
+                )
+                if archive_file is not None:
+                    data = json.loads(archive_file.read_text(encoding="utf-8"))
+                    report_rel = data["report"]["path"]
+                    (cdir(svc.root, change_id) / report_rel).unlink()
+                    mutated[0] = True
+                    break
+        return original_dir_hashes(path)
+
+    monkeypatch.setattr(service_module, "_dir_hashes", delete_report)
+    with pytest.raises(HelixError, match="missing from the artifact snapshot"):
+        svc.archive(change_id)
+    assert mutated[0] is True
+    assert not svc.ws.canonical_path("auth").exists()
+
+
+def test_prove_requires_a_regular_report_file(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "strict-report-file"
+    svc.new_change(change_id, "Report file type", track="light", capabilities=["auth"], author="Alice")
+    populate_single(
+        svc,
+        change_id,
+        track="light",
+        capability="auth",
+        req_id="FR-001",
+        script="check.py",
+        script_code="print('ok')\n",
+        gate_id="g1",
+    )
+    set_tasks(svc, change_id, ("T001",))
+    report_path = (cdir(svc.root, change_id) / "evidence" / "reports" / "g1.json").resolve()
+    original_is_file = Path.is_file
+
+    def reject_report_path(path: Path) -> bool:
+        if path.resolve() == report_path:
+            return False
+        return original_is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", reject_report_path)
+    result = svc.prove(change_id)
+    assert result["passed"] is False
+    assert result["results"][0]["result_error"]
+    assert result["results"][0]["report_sha256"] is None

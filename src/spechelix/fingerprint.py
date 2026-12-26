@@ -302,11 +302,11 @@ def _hash_file_for_snapshot(path: Path) -> str:
     """Hash one source file, signalling FileNotFoundError after enumeration."""
 
     digest = hashlib.sha256()
-    if path.is_symlink():
-        digest.update(b"symlink\0")
-        digest.update(os.readlink(path).encode("utf-8", errors="surrogateescape"))
-        return digest.hexdigest()
     try:
+        if path.is_symlink():
+            digest.update(b"symlink\0")
+            digest.update(os.readlink(path).encode("utf-8", errors="surrogateescape"))
+            return digest.hexdigest()
         with path.open("rb") as handle:
             for chunk in iter(lambda: handle.read(1024 * 128), b""):
                 digest.update(chunk)
