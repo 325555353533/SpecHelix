@@ -1,0 +1,190 @@
+{
+  "schema_version": "1.0",
+  "artifact": "SpecHelix v0.4.0（迭代三）最终独立验收复评",
+  "task_id": "task-17",
+  "round": "final_v0.4.0",
+  "date": "2026-12-26",
+  "reviewer": "red-team (independent)",
+  "reviewed_commit": "530442560407c71d72ab0e9d53e60026bbfeede6",
+  "reviewed_short": "5304425",
+  "merge_commit": "26084a8",
+  "implementation_commit": "3b7d6a7",
+  "version": "0.4.0",
+  "previous_commit": "784f686",
+  "first_baseline_commit": "4cb013c",
+  "rubric": {"file": "research/evaluation/RUBRIC.md", "version": "1.0", "first_version_A_gte": 60, "final_A_gte": 70, "final_or_delta_A_gte": 8, "final_target": "A≥70 或较首版净升≥8，且无门槛回退；三轮以上证据驱动"},
+  "scope": {"tracked_tree_clean_at_review_start": true, "environment": {"os": "Windows", "python": "3.12.10", "git": "2.55.0.windows.5"}, "note": "探针在 main 之外 D:/d盘/spechelix-probe17，GIT_CEILING_DIRECTORIES=D:/d盘；真实旧版归档由导出 6956e4d/784f686 源码生成；仅写 final-red-team-review.md 与 final-scorecard.json；历史红队报告未改。"},
+  "weights_pct": {"D1": 10, "D2": 15, "D3": 15, "D4": 10, "D5": 12, "D6": 8, "D7": 10, "D8": 20},
+  "evidence_scale": {
+    "E3": {"e": 1.00, "u": 0.15, "meaning": "红队独立复跑结果一致"},
+    "E2": {"e": 0.90, "u": 0.35, "meaning": "可核验工件，未独立复跑关键行为"},
+    "E1": {"e": 0.75, "u": 0.60, "meaning": "作者自述/设计论证"},
+    "E0": {"e": 0.50, "u": 1.00, "meaning": "无据或矛盾"}
+  },
+  "formulas": {"R": "20 * sum((weight_pct/100) * s)", "A": "20 * sum((weight_pct/100) * s * e)", "U": "20 * sum((weight_pct/100) * u)"},
+  "dimensions": {
+    "D1": {"name": "意图与变更清晰度", "weight_pct": 10, "s": 4.0, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 8.0, "weighted_adjusted_points": 7.2,
+      "evidence": "03-brainstorm/03-result、发布说明、roadmap、release-evidence 清楚记录目标/取舍/未实现项/未验证环境；历史失败保留。", "gaps": ["无外部盲测", "I10 兼容宣称失实影响 G5"]},
+    "D2": {"name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3.5, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 10.5, "weighted_adjusted_points": 10.5,
+      "evidence": "既有 trace/check JSON/findings/轨道历史/归档 manifest 链条保持；v0.1/v0.2/v0.3 归档在 v0.4 doctor 可通过。", "gaps": ["仍无独立反向查询 CLI；I10 归档字段判定边界"]},
+    "D3": {"name": "独立验证强度", "weight_pct": 15, "s": 4.5, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 13.5, "weighted_adjusted_points": 13.5,
+      "evidence": "I5b 隐藏 testcase/容器/汇总攻击全拒、真实 pytest JUnit/多 suite 通过；I8 light 语义反转/文案均 track-too-low、ADDED 通过；I9 缺字段校验、I7/B1–B4/findings/deep 无回退。", "gaps": ["仍无 flaky/未验状态细分", "无第三方复现"]},
+    "D4": {"name": "开发者体验与认知负担", "weight_pct": 10, "s": 3.0, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 6.0, "weighted_adjusted_points": 5.4,
+      "evidence": "CLI/JSON/人类 compatibility 输出可操作，升级提示明确；wheel smoke 正常。", "gaps": ["无外部新用户盲测/命令数耗时", "findings/retrack/compat 概念仍多"]},
+    "D5": {"name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 4.0, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 9.6, "weighted_adjusted_points": 9.6,
+      "evidence": "独立 B4 并发 archive：一方 OK、一方 exit2 locked；输家恢复后两需求都在、两归档、doctor OK、无锁；B5 真实 v0.2/v0.3 归档恢复；I8 light 收紧；回滚/重跑/旧 v0.1 兼容保持。", "gaps": ["I10 归档 manifest 兼容判定松动", "无真实大规模重构/断电/NFS/跨主机演练"]},
+    "D6": {"name": "可扩展性与工具中立", "weight_pct": 8, "s": 2.5, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 4.0, "weighted_adjusted_points": 3.6,
+      "evidence": "AST 绝对导入全标准库；开放 Markdown/JSON/XML；无第三方/网络/LLM 运行时。", "gaps": ["无 importer/扩展 SDK/跨 OS 实测"]},
+    "D7": {"name": "可维护性与治理", "weight_pct": 10, "s": 3.5, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 7.0, "weighted_adjusted_points": 6.3,
+      "evidence": "版本 0.4、真实 v0.2 fixture、docs contract（clean export 5 passed）、release evidence/roadmap/contributors、135 主测试+5 docs、只读 compatibility；旧版兼容恢复。", "gaps": ["无 schema 迁移器", "I10 legacy 判定/字段治理仍不严", "M6/M7 小缺口", "远端 CI 未运行"]},
+    "D8": {"name": "落地证据与演进性", "weight_pct": 20, "s": 4.5, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 18.0, "weighted_adjusted_points": 18.0,
+      "evidence": "三轮证据驱动闭环完整；135 主+5 docs、86.70% 独立复跑、ruff、clean build、fresh venv wheel smoke、LedgerLite 13 tests/doctor、真实旧版归档对照；未验证项诚实披露。", "gaps": ["无外部采用/第三方审计", "I10 重要未关闭", "无 RED/变异/跨平台压力"]}
+  },
+  "raw_design_score_R": 76.6,
+  "evidence_discounted_score_A": 74.1,
+  "evidence_discounted_score_A_exact": 74.10,
+  "uncertainty_U": 4.52,
+  "uncertainty_U_reported": 4.5,
+  "interval_exact": [69.58, 78.62],
+  "interval_reported": [69.6, 78.6],
+  "delta_A_from_iteration2": 2.9,
+  "delta_A_from_first_baseline": 8.3,
+  "meets_A_gte_60": true,
+  "meets_A_gte_70_numeric": true,
+  "meets_net_gain_gte_8_numeric": true,
+  "numeric_final_target_met": true,
+  "final_three_round_target_met": false,
+  "gates": {
+    "G1": {"status": "pass", "evidence": ".spechelix 单一权威源；证据/评审/findings/轨道/归档由同一状态机派生；v0.1/v0.2/v0.3 归档在 v0.4 可读/doctor 通过（原 B5 关闭）；无第二数据库/双写。", "caveats": ["I10 是字段判定边界，不是第二权威源"]},
+    "G2": {"status": "pass", "evidence": "标准合法报告/真实 pytest JUnit/多 suite/命名空间通过；I5b 隐藏 testcase/容器/汇总攻击全拒；full prove properties 隐藏失败 passed=false；I7 evidence 改计数 invalid-evidence；I8 light 语义反转/文案均 track-too-low、ADDED 可验证；B1–B4/findings/deep 无回退。", "caveats": ["本地归因/全权重写为已披露边界", "无 flaky/未验状态细分", "无第三方复现"]},
+    "G3": {"status": "pass", "evidence": "AST 绝对导入全标准库；无第三方运行时/网络/LLM/遥测；开放 Markdown/JSON/XML；无模型/API key。", "caveats": ["本轮未做 OS 级防火墙断网实测；不称外部认证"]},
+    "G4": {"status": "pass", "evidence": "B4 独立两变更并发 archive：一方 OK、一方 exit2 locked；输家 baseline-stale→rebase→re-prove→archive 后两需求都在、两归档、doctor ok=true、errors=[]、无锁；CAS/回滚/遗留锁/同变更锁保持；B5 旧真实 v0.2/v0.3 归档恢复；I8 light 防语义反转。", "caveats": ["I10 归档 manifest 兼容判定属 G5/审计边界，不是并发失败", "CAS→replace 极小非协作窗口、崩溃遗留锁需人工（已披露）"]},
+    "G5": {"status": "fail", "evidence": "I10：新 v0.4 归档只改根相对 evidence_path（无 generator_version）→ doctor ok=true、errors=[]、warnings=[]；再加任意 generator_version:'9.9.9'+根相对路径 → doctor ok=true、仅 legacy warning。与 03-result L24、docs/releases/0.4.0.md L15、CHANGELOG L9 的“新格式仍拒 generator_version/根相对路径”事实陈述不符。M6 at ISO 宣称、M7 覆盖率精确数字也需校准。", "fail_reasons": ["I10 直接违反 B5 验收条件“新格式仍拒 generator_version/根相对路径”", "release/03-result/CHANGELOG 对应事实陈述被独立复现推翻", "其余发布收口诚实且保留历史失败，但 G5 一票否决"]}
+  },
+  "gates_all_pass": false,
+  "gates_passed": ["G1", "G2", "G3", "G4"],
+  "gates_failed": ["G5"],
+  "verdict": "not_accepted_final",
+  "verdict_zh": "未通过最终验收（v0.4.0）",
+  "verdict_reasons": [
+    "A=74.1±4.5 数值达到 A≥70、较首版 +8.3；但硬门槛 G5 未通过（G1–G4 通过），一票否决。",
+    "重要 I10 未关闭：legacy v0.2 判定可自我声明；新 v0.4 归档根相对路径（无 generator_version）doctor ok=true/errors=[]/warnings=[]；任意 generator_version:'9.9.9'+根相对路径 doctor ok=true 仅 warning。推翻 B5 验收条件与 03-result/release notes/CHANGELOG 的新格式拒绝宣称。",
+    "M6 at 格式未按 ISO 校验；M4 60s 成对位移在 300s 容差内仍通过（已文档化）；M7 独立覆盖率 86.70/86.66 vs 文档/日志 86.62（均 135 passed/≥85%）。",
+    "故不能宣布最终验收通过或三轮迭代目标完成；修复 I10 并更正文档后可申请最终重评。"
+  ],
+  "target_findings_status": {
+    "B5": {"status": "closed_with_new_residual_I10", "evidence": "真实 v0.2.0 archive（6956e4d 导出源码生成，generator_version 0.2.0、根相对 path）doctor ok=true、errors=[]、legacy warning、compatibility update-available、archive_policy_versions {'2':1}、readonly=true；真实 v0.3 archive ok=true/无 warning；v0.1 example ok；fixture 真实旧值通过。", "residual": ["I10：新归档可被改写为根相对/加任意 generator，doctor ok（重要）"]},
+    "I5b": {"status": "closed", "evidence": "properties/system-out/嵌套 testcase/failure 子元素/property 子元素/未知 testcase 子元素/testsuites 汇总不一致全拒；合法单/多 suite、namespace、properties、system-out、根汇总一致通过；真实 pytest JUnit 2 passing 通过；完整 prove 隐藏 properties failure passed=false。"},
+    "I8": {"status": "closed", "evidence": "light MUST reject→MUST accept + 纯文案澄清（AC 不变）均 prove 通过但 verified=false/track-too-low/archive exit1；规范字节不变；light ADDED FR-002 verified=true、archive 成功、doctor OK。"},
+    "I9": {"status": "closed_for_required_fields", "evidence": "手写 retracked 缺 at/缺 reason/空白 by → validate_track_history 具体 issue、check track-history-invalid；合法字段通过；真实 retrack 写 at/reason/by=Alice。", "residual": ["M6：at 仅非空字符串，'not-a-time'/'x' 也通过，未校验 ISO（发布说明称 ISO 时间戳）"]},
+    "M4": {"status": "closed_for_600s_pair_tamper", "evidence": "新归档后同时挪 archived_at+performed_at +600s → doctor ok=false，error recorded_at more than 300 seconds before archived_at；+300s（叠加时延）亦拒；-60s 拒；恢复原文 ok=true。", "residual": ["M4b：+60s 成对位移在 300s 容差内 doctor 仍 ok；发布说明/CHANGELOG 已写 300s 容差，属已披露本地一致性边界"]}
+  },
+  "old_closed_items_status": {
+    "B1": {"status": "no_regression", "evidence": "skip 报告独立 prove passed=false/verified=false；旧测试全含在 135 主套件通过。"},
+    "B2": {"status": "no_regression", "evidence": "独立 20 线程×20 任务 set_task(done=True 关键字)：1 成功、19 HelixError exit2 locked、checked=1、锁不存在；另全套旧锁测试通过。"},
+    "B3": {"status": "no_regression", "evidence": "状态 flag 门禁：archive ArchiveBlockedError exit1、gate-failed、规范未创建、locks=[]；全套旧测试通过。"},
+    "B4": {"status": "no_regression", "evidence": "独立 v0.4 两个 verified light 变更同时 archive：alpha exit2 locked、beta OK；beta baseline-stale→rebase→reprove→verified→archive；最终规范含 FR-001+FR-002、两归档、doctor ok=true/errors=[]、locks=[]。"},
+    "I1": {"status": "no_regression", "evidence": "135 主套件含自审 trim/casefold 测试通过；未改审查规则。"},
+    "I2": {"status": "no_regression", "evidence": "135 主套件 doctor 核心字段/链/漂移测试通过；旧 v0.1/v0.2/v0.3 归档独立通过。"},
+    "I3": {"status": "no_regression", "evidence": "135 主套件 timeout 测试通过；未改进程树实现。"},
+    "I4": {"status": "no_regression", "evidence": "135 主套件含嵌套/被忽略工作区测试通过；默认环境上轮 3 失败测试由套件覆盖。"},
+    "I5": {"status": "no_regression", "evidence": "135 主套件 reporting/iteration1 测试通过；I5b 独立复测关闭。"},
+    "I6": {"status": "no_regression", "evidence": "135 主套件 integrity/iteration2/iteration3 边缘 tamper 测试通过；原单字段篡改路径保留。"},
+    "I7": {"status": "no_regression", "evidence": "独立改 evidence counts/passed → invalid-evidence、gate invalid；全套旧测试通过。"},
+    "M1": {"status": "no_regression", "evidence": "历史失败保留；未发现把最终复评预先写成通过；最终待填状态保留。"},
+    "M2": {"status": "no_regression", "evidence": "135+5=140、README/evidence 数字一致；覆盖率独立 86.70/86.66 vs 日志 86.62 的精确值差异见 M7。"},
+    "findings": {"status": "no_regression", "evidence": "135 主套件（test_iteration2/test_findings_unit/test_integrity_iter2）全通过；逻辑未被 v0.4 改动。"},
+    "deep_separation": {"status": "no_regression", "evidence": "135 主套件 deep 测试通过；逻辑未被 v0.4 改动。"},
+    "retrack": {"status": "no_regression", "evidence": "135 主套件轨道/retrack 测试通过；I9 独立复测缺 at/reason/空 by 被拒。"},
+    "v01_compat": {"status": "no_regression", "evidence": "LedgerLite 13 unittest OK/doctor ok=true/current/4 legacy v0.1 notes/archive_policy_versions {'1':4}；doctor 前后哈希不变。"}
+  },
+  "defects": [
+    {
+      "id": "I10", "severity": "important", "gate": "G5 / B5 acceptance condition",
+      "title": "legacy v0.2 兼容判定可自我声明：新归档根相对路径（及任意 generator_version+根相对）doctor 仍 OK",
+      "evidence": [
+        "service.doctor 用 policy 2 且 reverify 任一 evidence_path 以 .spechelix/changes/<change_id>/ 开头判定 legacy_v02_layout；legacy 模式下 allowed_fields 追加 generator_version 且接受根相对路径；不要求 generator_version 存在或为旧版本值",
+        "独立 v0.4 新归档：只把 archive_reverification.results[0].evidence_path 改成 .spechelix/changes/chg/evidence/gates/tests/…json（不加 generator_version）→ doctor ok=true, errors=[], warnings=[]",
+        "同型同时加 generator_version:'9.9.9'（或 '0.2.0'）→ doctor ok=true, errors=[], warning: …legacy v0.2 informational generator_version '9.9.9'…；恢复原文后 ok=true",
+        "03-result L24、docs/releases/0.4.0.md L15、CHANGELOG L9 明称新格式仍拒 generator_version/根相对路径"
+      ],
+      "repro": "v0.4 正常 archive 一个 light 变更（manifest policy 2，无 generator_version，evidence_path 为归档内相对）。读取 manifest：(a) 只加 generator_version:'9.9.9' → doctor false unexpected=generator_version（预期）；(b) 只把 reverify.results[0].evidence_path 改为根相对 '.spechelix/changes/chg/' + 原相对路径 → doctor ok=true、errors=[]、warnings=[]；(c) 在 (b) 基础上加 generator_version:'9.9.9'（或 '0.2.0'）→ doctor ok=true、errors=[]、仅 legacy generator warning。",
+      "impact": "当前 v0.4 归档可被改根相对路径静默当 legacy 通过；任意 generator_version 亦可被容忍。doctor 的 manifest 审计可被重标记绕过，且直接违反任务/发布说明“新格式仍拒 generator_version/根相对路径”的验收条件；构成 G5 不实宣称。没有数据丢失或并发回退；属重要未关闭。",
+      "fix": "legacy v0.2 判定要求真实旧版特征同时且合法（例如 generator_version 存在、属于旧版本范围 0.2.*；不能仅凭根相对路径），并校验根相对路径前缀/归一化；当前新归档只改根相对路径（无 generator）及任意 generator+根相对应被拒；补对应反例测试并保留真实 v0.2 fixture/v0.3 归档通过；若无法从无签名 manifest 区分旧归档与被改写的新归档，须把该重标记明确纳入全权重写边界并撤回“新格式必定拒绝”的强宣称。"
+    },
+    {
+      "id": "M6", "severity": "minor", "gate": "I9 residual / G5 precision",
+      "title": "retracked.at 只校验非空字符串，未按发布说明校验 ISO 时间戳",
+      "evidence": ["policy.validate_track_history 只检查 isinstance(at,str) 且 strip 非空；独立手写 at:'not-a-time' 与 at:'x' 返回 ('standard', [])，check 无 track-history-invalid", "docs/releases/0.4.0.md / CHANGELOG I9 写 at 为 ISO 时间戳"],
+      "repro": "history=[{event:created,track:light,at:...,author:Alice},{event:retracked,from:light,to:standard,at:'not-a-time',reason:'ok',by:'Alice'}]，track=standard → validate_track_history 无 issue；check 只报升级所需文档/证据等，不报 track-history-invalid。",
+      "impact": "审计字段格式可伪造为非 ISO 文本而不触发错误；缺字段/空 by 的主要 I9 反例已关闭，属次要。",
+      "fix": "解析 at 为带时区 ISO-8601，否则 issue；或在文档改称“非空字符串，格式不独立校验”。"
+    },
+    {
+      "id": "M7", "severity": "minor", "gate": "docs numeric precision",
+      "title": "精确覆盖率独立复跑为 86.70%/86.66%，与文档/日志 86.62% 略异",
+      "evidence": ["隔离可用 TEMP + Git ceiling 主套件：exit0、135 passed、Total coverage 86.70%", "回退 TEMP 辅助运行：exit0、135 passed、86.66%", "README L174、release-evidence、03-result、iteration3-pytest.txt 写 86.62%"],
+      "repro": "在仓库根以隔离 TEMP（或默认回退）运行 pytest --cov=spechelix --cov-report=term-missing -q --ignore=tests/test_docs_contract.py；两次均 135 passed；独立输出分别 86.70%/86.66%，提交日志 86.62%；均 ≥85%。",
+      "impact": "门槛均满足；精确数字跨运行/环境不完全可复现，文档把它当固定事实略有不精确；可能与并发/时序/分支覆盖或临时目录路径差异有关，未进一步定位。",
+      "fix": "将文档改为“本次提交日志运行值 86.62%（独立复跑 86.66–86.70%，均≥85%）”或稳定/四舍五入口径；无需改验收结论。"
+    },
+    {
+      "id": "M4b", "severity": "minor", "gate": "M4 residual / documented tolerance",
+      "title": "archived_at 与 reverify.performed_at 成对 +60s 仍在 300s 容差内通过",
+      "evidence": ["独立新归档后同时偏移 archived_at 与 archive_reverification.performed_at：+600s → doctor false；+300s → false；+60s → doctor true；-60s → false", "docs/releases/0.4.0.md/CHANGELOG 已写记录不得早于 archived_at 超 300 秒，并保留全权重写边界"],
+      "repro": "读取新归档 manifest 的 archived_at（UTC）；两字段同加 60s 后写回 → doctor ok=true/errors=[]；同加 600s → doctor ok=false（recorded_at 早于 archived_at 超过 300s）。",
+      "impact": "M4 目标反例（600s 成对）已关闭；300 秒内一致位移无法被此检查区分，属已文档化的取证容差/本地一致性边界，不是新的重要缺陷。",
+      "fix": "保持边界披露即可；如需更严，可缩短容差或同时校验 evidence 文件时间/归档目录时间，但需兼顾慢测试/时钟偏差。"
+    }
+  ],
+  "hypotheses": {
+    "H1": {"verdict": "mostly_supported", "supports": ["I5b 隐藏 testcase 全拒、合法 pytest/多 suite 通过", "I8 light 只能 ADDED；语义反转与文案均拒且规范不变", "I7 evidence 改计数 invalid-evidence", "findings/deep/自审/归档重跑/旧 B1–B4 无回退"], "against": ["本地归因/全权重写为已披露边界", "无 flaky/未验状态细分", "I10 属 doctor 归档兼容审计边界，非门禁验证"]},
+    "H2": {"verdict": "partially_supported", "supports": ["B4 并发锁/CAS 无回退、真实 v0.2/v0.3 归档兼容恢复、旧 v0.1 示例 OK、旧活跃变更/评审兼容由套件通过"], "against": ["未做大仓/多语言/增量缓存/跨平台基准", "I10 legacy 判定可被重标记", "旧 light MODIFIED 活跃变更需按发布说明 retrack（已知成本）"]},
+    "H3": {"verdict": "mostly_supported", "supports": ["B4 独立并发 archive 后两需求保留、doctor OK", "B5 真实旧归档恢复；只读 compatibility 不写文件", "回滚/CAS/遗留锁/重跑/旧 v0.1 兼容保持", "I8 收紧 light"], "against": ["I10 归档 manifest 审计可被重标记", "仍无真实大改/断电/NFS/跨主机压力"]},
+    "H4": {"verdict": "partially_supported", "supports": ["light 只能 ADDED（必要摩擦）", "findings/deep/retrack 错误提示可操作", "doctor compatibility 给出直接手工升级路径", "wheel/CLI smoke 正常"], "against": ["无外部新用户盲测/命令数耗时", "单评审人无法 deep（已披露）", "兼容/审计/Track 概念仍多"]},
+    "H5": {"verdict": "not_passed_g5", "supports": ["140 项测试（135+5）、135 主套件 86.70%/86.66%、ruff、clean build、wheel smoke、LedgerLite 13 tests/doctor、干净导出 docs contract 5 passed 独立复现", "旧失败保留、未验证项/未实现项诚实披露、无世界级自封", "真实 v0.2 fixture 与 v0.2/v0.3 归档兼容恢复"], "against": ["I10 使“新格式仍拒 generator_version/根相对路径”宣称不实，G5 未通过", "M6 at ISO/M7 覆盖率精确数字不精确", "最终验收仍为未通过；不能宣布三轮迭代完成"]}
+  },
+  "commands": {
+    "main_pytest_primary_isolated_temp": {"exit_code": 0, "result": "135 passed; Total coverage 86.70%", "collected_counts": {"test_artifacts": 9, "test_cli": 12, "test_cli_inprocess": 8, "test_compatibility_iter3": 8, "test_findings_unit": 6, "test_integrity_iter2": 7, "test_iteration1": 18, "test_iteration2": 9, "test_iteration3_edges": 4, "test_proof_and_archive": 17, "test_reporting": 8, "test_service": 16, "test_specs": 13}},
+    "main_pytest_auxiliary_fallback_temp": {"exit_code": 0, "result": "135 passed; coverage 86.66%"},
+    "pytest_committed_log": {"result": "135 passed; 86.62% (iteration3-pytest.txt)"},
+    "docs_contract_clean_export": {"export": "git archive 5304425; 172 files; no dist", "exit_code": 0, "result": "5 passed"},
+    "ruff": {"exit_code": 0, "result": "All checks passed!"},
+    "build_clean_export": {"exit_code": 0, "artifacts": [{"name": "spechelix-0.4.0-py3-none-any.whl", "bytes": 88747}, {"name": "spechelix-0.4.0.tar.gz", "bytes": 135309}]},
+    "wheel_smoke": {"exit_codes": {"pip": 0, "version": 0, "init": 0, "new": 0, "doctor": 0}, "version": "SpecHelix 0.4.0", "init_adapters": ["claude", "codex", "cursor", "generic"], "doctor": {"ok": true, "generator_version": "0.4.0", "active_changes": 1, "compatibility": "current"}},
+    "example_ledgerlite": {"unittest": "exit 0; Ran 13 tests; OK", "doctor": {"exit": 0, "ok": true, "generator_version": "0.4.0", "active_changes": 0, "archived_changes": 4, "errors": [], "warnings": [], "status": "current", "archive_policy_versions": {"1": 4}, "legacy_archives_without_reverification": 4, "notes_count": 4, "readonly": true}},
+    "ast_import_scan": {"result": "all absolute imports stdlib; no third-party runtime deps"}
+  },
+  "independent_probes": [
+    {"id": "F1", "name": "real v0.2 archive via old src 6956e4d", "result": "B5 fixed", "observed": "doctor ok=true/errors=[]/legacy generator warning; compatibility update-available; archive_policy_versions {'2':1}; readonly=true"},
+    {"id": "F2", "name": "real v0.3 archive via old src 784f686", "result": "compatible", "observed": "doctor ok=true/errors=[]/warnings=[]; update-available (gen 0.3.0); readonly=true"},
+    {"id": "F3", "name": "v0.2 fixture provenance + doctor", "result": "works", "observed": "manifest generator 0.2.0, policy 2, root-relative path; doctor ok=true, 1 warning, update-available, archive {'2':1}"},
+    {"id": "F4", "name": "I10 current archive generator/path tamper", "result": "IMPORTANT FAIL", "observed": "generator only -> doctor false; root-relative evidence_path only -> doctor true errors=[] warnings=[]; generator '9.9.9' + root-relative -> doctor true errors=[] warning legacy generator; '0.2.0'+root-relative same"},
+    {"id": "F5", "name": "I5b hidden JUnit attacks", "result": "closed", "observed": "properties/system-out/nested testcase/failure child/property child/testsuites summary bad/all reject; full prove hidden properties passed=false/verified=false; valid namespace/multi/root summary/pytest JUnit pass"},
+    {"id": "F6", "name": "I8 light restrictions", "result": "closed", "observed": "MUST reject→MUST accept and pure wording MODIFIED both verified=false trace track-too-low, canonical unchanged, archive exit1; light ADDED verified+archive+doctor OK"},
+    {"id": "F7", "name": "I9 hand-written history", "result": "closed_for_required_fields; M6 residual", "observed": "missing at/missing reason/blank by → track-history-invalid; valid accepted; real retrack writes at/by=Alice/reason; at:'not-a-time' still accepted"},
+    {"id": "F8", "name": "M4 timestamp binding", "result": "closed_for_600s; M4b residual", "observed": "+600s doctor false recorded_at >300s before archived_at; +300s false; +60s true; -60s false; original true"},
+    {"id": "F9", "name": "doctor compatibility read-only/status", "result": "works", "observed": "current ok true status current readonly; old gen 0.2.0 update-available ok true config unchanged readonly; schema1/3 ok true unsupported check invalid-gates prove exit2 readonly; bad gates status unsupported unknown; LedgerLite current/4 legacy notes readonly"},
+    {"id": "F10", "name": "old B1/B2/B3 spot checks", "result": "no regression", "observed": "skip report prove false; 20 threads x20 tasks set_task(done=True) -> 1 success 19 exit2 locked checked=1 lock absent; stateful rerun archive exit1 gate-failed canonical absent locks=[]"},
+    {"id": "F11", "name": "old B4 concurrent archive v0.4", "result": "no regression", "observed": "alpha exit2 locked, beta OK; beta baseline-stale→rebase→prove→verified→archive; final FR-001+FR-002 both archives doctor ok=true/errors=[]/locks=[]"},
+    {"id": "F12", "name": "I7 evidence tamper v0.4", "result": "no regression", "observed": "edit evidence counts/passed -> verified=false codes invalid-evidence gate invalid"},
+    {"id": "F13", "name": "clean docs contract", "result": "pass", "observed": "git archive 5304425 clean export (172 files, no dist) -> 5 passed exit0"},
+    {"id": "F14", "name": "build/wheel/example", "result": "pass", "observed": "build exit0 wheel 88,747 B / sdist 135,309 B; fresh venv SpecHelix 0.4.0 init/new/doctor exit0 ok; LedgerLite 13 tests OK doctor ok true 0 active/4 archived"}
+  ],
+  "iteration3_priorities": [
+    {"rank": 1, "title": "关闭 I10：legacy v0.2 判定不可自我声明；新归档根相对/任意 generator_version 应被拒", "acceptance": "新 v0.4 归档只改根相对路径（无 generator_version）→ doctor ok=false；根相对 + generator_version:'9.9.9'/'0.2.0' → 也不得被当合法 legacy（或明确纳入全权重写边界并撤回“必定拒绝”强宣称）；真实 v0.2 fixture/v0.3 归档仍通过；加对应反例测试。"},
+    {"rank": 2, "title": "更正 G5 涉及文本并回填最终复评", "acceptance": "03-result L24、releases/0.4.0 L15、CHANGELOG L9 与实际判定一致；README/release-evidence/final-report 的最终复评状态更新；在重评通过前保留未通过/待复评，不写成已通过；M6/M7 文案校准。"},
+    {"rank": 3, "title": "M6/M7/M4b 小修与边界披露", "acceptance": "at 校验 ISO 或改口非空字符串；覆盖率写作日志运行值 86.62%+独立 86.66–86.70% 范围；300s 容差与全权重写边界保持披露。"},
+    {"rank": 4, "title": "不扩平台：延后 RED→GREEN/变异探针、oracle 冻结、签名/身份、自动迁移、importer、UI、断电 WAL、跨平台实测", "acceptance": "如 ROADMAP 保持“未实现/进入条件”，不临时造半成品；第三方/外部采用仍不作承诺。"},
+    {"rank": 5, "title": "通过后的交付建议", "acceptance": "I10 修复并重评通过后再更新最终验收结论/发布 tag/校验和；继续仅声明 Windows 3.12 本地证据，不称世界级或独立人类审计。"}
+  ],
+  "unverified": [
+    "Linux/macOS、Python 3.11/3.13、远端 GitHub Actions 未运行",
+    "OS 防火墙/真实断网未做；仅 AST 标准库扫描",
+    "大仓/多语言/超大输出/增量缓存性能、fuzz、真实断电/NFS/跨主机/跨进程压力未测",
+    "无 RED→GREEN、变异探针、oracle 冻结、flaky/未验状态、schema 迁移器、撤回、断电日志",
+    "本地归因字符串/全权重写可伪造 findings、deep 分离、自审、归档历史；无签名/外部信任锚",
+    "I10 未关闭；A=74.1 数值线达到 70 与 +8.3，但 G5 一票否决，最终验收未通过",
+    "M7 覆盖率精确值跨运行略有差异（86.62 日志 vs 86.70/86.66 独立）；构建字节未逐字节对比 lead 日志"
+  ]
+}
