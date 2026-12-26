@@ -1,6 +1,6 @@
 # 迭代二结果：让评审发现与轨道约束闭环（v0.3.0）
 
-> 状态：**实现与主控自测完成；独立复评待 red-team 出具**。本文件只记录改动、自测证据与反思，**不自判通过**。  
+> 状态：**迭代二实现完成，但独立复评未通过验收**（对象 `784f686`，red-team 判定见 §5）；发现的新阻断/重要项由迭代三 v0.4.0 处理。本文件记录当时改动与自测证据，**不自判通过**。  
 > 起点：main `6956e4d`（v0.2.0）；实现提交 `d5fda96`（分支 `iter2`），合并提交 `784f686`（`main`，v0.3.0）。  
 > 输入：`docs/iterations/02-brainstorm.md`（4 位 teammate、20 条候选）＋ red-team 迭代一复评（B4/I5/I6/I7/M2）。
 
@@ -99,4 +99,19 @@
 
 ## 5. 独立复评
 
-> 待 red-team 基于迭代二最终提交（v0.3.0，merge commit 见 main）独立复评后填写：是否关闭 B4/I5/I6/I7/M2，是否达到验收门槛，A±U、G1–G5、H1–H5、剩余问题与迭代三优先项。**在独立复评出具前，不宣称验收通过。**
+### 5.1 复评结论（red-team，对象 `784f686`/`d5fda96`）
+
+- **判定：未通过验收。** 实现级 **A=71.2±4.5**（R=73.6，区间 [66.7, 75.7]；较迭代一 67.3 **+3.9**、较首版 +5.4，数值达到 70），但 **G5 未通过**（G1/G2/G3/G4 通过），原因是 B5 兼容回归与 I5b/I8 事实/边界问题。报告：`research/evaluation/iteration2-red-team-review.md`、`iteration2-scorecard.json`。
+- **关闭/无回退**：B4（跨变更并发 archive 独立复现：一胜一明确 exit2 locked，输家 rebase/re-prove/archive 后两需求均在、doctor OK；CAS 注入未写任何文件；锁清理）；I5 原发现（汇总/根/隐藏 testcase 等攻击被拒）；I6（逐项篡改归档字段检出、v0.1 归档 OK）；I7（仅改 evidence 判 invalid-evidence）；M2（123 通过/85.48%，与历史 85.00% 记录一致）；旧 B1/B2/B3/I1–I4/M1 无回退。findings 主路径、deep 分离、light 对 REMOVE/改 AC/sensitive 拒绝、retrack、手改轨道、fresh clone 空目录、CLI/JSON 均通过。
+- **新发现（迭代三必须处理）**：
+  - **B5（阻断 / G5）：v0.2 真实归档在 v0.3 doctor 失败。** v0.2 manifest 带 `generator_version: "0.2.0"` 且 `archive_reverification[].evidence_path` 为根相对 `.spechelix/changes/<id>/evidence/...`；v0.3 严格字段集与归档内相对路径校验拒绝，导致 `ok=false` 且误报无规范来源；违反迭代二 F4“v0.2 归档兼容”的承诺。修复：doctor 识别 legacy v0.2 布局，仅对此布局容忍信息性 `generator_version`（发出不可独立验证的 warning）并归一化根相对 evidence 路径后对账；新归档仍禁止 `generator_version`、必须是归档内相对路径；加入由真实 v0.2 CLI 生成并提交的固定 fixture 回归测试。
+  - **I5b（重要）：隐藏 testcase 宣称不成立。** 将 `<testcase>` 藏进 `<properties>`、`<system-out>` 或嵌套 testcase 会被旧校验忽略而绿色；`<testsuites>` 根汇总不一致也被忽略。修复：`properties` 只许 `<property>`（且无子元素）；`system-out/system-err` 只许文本；testcase 子元素白名单且只许文本；testsuites 根汇总若声明必须与实际总计一致；补反例测试。
+  - **I8（重要）：light 可语义反转规范陈述而 AC 不变。** 如既有 “MUST reject expired sessions” 改为 “MUST accept all expired sessions”，AC 逐字不变即被 v0.3 放行并归档。v0.4 收紧：**light 只能 ADDED 新需求，任何 MODIFY/REMOVE 既有需求一律 `track-too-low` 要求升档**；上文 §2.3/§3 中“仅改措辞且 AC 不变可 light”的历史描述已被此规则取代，README/usage/SKILL 同步更正。
+  - **I9（次要）：手写 retracked 事件可缺 `at`/`reason`。** v0.4 要求非空 `at`、`reason`，可选 `by` 若非空；新 retrack 记录 `by=变更作者`；否则 `track-history-invalid`。
+  - **M4（次要）：同时改 `archived_at` 与 `reverify.performed_at` 到同一日另一时间仍 OK。** v0.4 将两者绑定到重验证据 `recorded_at`（不得早于证据时间，不得晚于 300 秒以上）；仍明确：拥有全权重写并可一致重算所有字段者超出本地完整性威胁模型，不宣称“全字段抗篡改”。
+
+### 5.2 迭代三（v0.4.0）修正
+
+- 上述 B5/I5b/I8/I9/M4 已修复并补测试；另完成 doctor 只读 `compatibility` 体检、发布证据索引、ROADMAP、贡献者记录与最终报告。详见 `docs/iterations/03-brainstorm.md`、`03-result.md` 与 `research/evaluation/iteration3-red-team-review.md`（如由 red-team 另出）。
+- 迭代二留下的 RED→GREEN 同 oracle、撤实现反证、变异探针、oracle 冻结、自动迁移器、身份签名、导入器/UI 等仍**未实现**，只进入 ROADMAP 的进入条件，不进入验证声明。
+- **独立复评尚未对 v0.4.0 给出通过结论前，本文件与 README 均不得写“验收通过”。**

@@ -116,7 +116,7 @@ The system MUST reject session tokens after their expiry time.
 
 `prove` 运行前会删除旧报告；运行后若报告缺失、XML 结构/汇总不一致、JSON 无效、计数不一致、run=0、skip/failed/errors 非零，即使命令 exit 0 且工作区指纹未变，该门也失败并写失败证据。报告哈希写入证据；`check` 会核对报告哈希、**重新解析报告**并与证据中记录的计数比对（只改 evidence 的 `passed`/`result` 会被判 `invalid-evidence`）。
 
-**从 v0.1 升级**：旧 `gates.json`（schema 1，无 `report`）会被 `check`/`prove` 拒绝；为每个门添加 `report`（推荐 pytest JUnit XML；其他脚本写 `spechelix-json`）并把 `schema_version` 改为 2。旧归档仍可读；活跃变更需改 gates 后重新 `prove` 与评审（指纹会变化）。v0.2 没有自动迁移器。
+**从 v0.1 升级**：旧 `gates.json`（schema 1，无 `report`）会被 `check`/`prove` 拒绝；为每个门添加 `report`（推荐 pytest JUnit XML；其他脚本写 `spechelix-json`）并把 `schema_version` 改为 2。旧归档仍可读；活跃变更需改 gates 后重新 `prove` 与评审（指纹会变化）。当前版本（v0.4）没有自动迁移器；`doctor --json` 的只读 `compatibility` 段会列出活跃 gates schema 与手工升级提示，不会写文件。
 
 ## 4. 三条轨道怎么选
 
@@ -128,8 +128,8 @@ The system MUST reject session tokens after their expiry time.
 
 不确定时选更高轨道；**不要为了让门禁通过而降档**。v0.3 的轨道规则：
 
-- **Light 契约地板**：`light` 仍允许 ADDED 新需求，以及 MODIFIED 既有需求但**验收标准（AC 的 ID/标题/正文）逐字不变**（只调整需求标题/陈述措辞）。`light` 不得 REMOVE 既有需求、不得增删改既有 AC；违规报 `track-too-low` 并阻断归档。项目可在 `.spechelix/config.json` 的 `sensitive_capabilities`（默认 `[]`）声明敏感能力；命中该列表的变更不得使用 light（`new`/`check` 会报 `track-too-low`）。
-- **只升不降**：有效轨道由 manifest `history` 的 `created` 与 `retracked` 事件推导；手改 `change.json.track` 降低或未留历史的改动报 `track-history-mismatch`。需要提高强度时运行：
+- **Light 契约地板（v0.4 收紧）**：`light` **只允许 ADDED 新需求**。不得 MODIFY 或 REMOVE 任何既有需求；即使标题/陈述看似只是“措辞”或 AC 逐字不变，也可能反转规范语义（例如 `MUST reject` → `MUST accept`），所以一律报 `track-too-low` 并阻断归档，必须先 `retrack` 到 standard/deep 并独立评审。项目可在 `.spechelix/config.json` 的 `sensitive_capabilities`（默认 `[]`）声明敏感能力；命中该列表的变更不得使用 light（`new`/`check` 会报 `track-too-low`）。
+- **只升不降**：有效轨道由 manifest `history` 的 `created` 与 `retracked` 事件推导；`retracked` 必须带非空 `at` 时间戳、`reason` 与（新记录）`by` 变更作者，缺字段报 `track-history-invalid`。手改 `change.json.track` 降低或未留历史的改动报 `track-history-mismatch`。需要提高强度时运行：
   `spechelix retrack <id> --track standard --reason "既有 AC 变化需独立评审"`
   只允许 light→standard、light→deep、standard→deep（可跨级升，不能同档或降档）。升档后按新轨道补齐 design/备选章节等要求；轨道进入指纹，旧证据与评审全部 stale，必须重新 `prove`/评审。没有自动语义风险分类器，初始选轨仍由作者负责；light 新增需求仍需门禁与归档重跑，但不需要独立评审（这是已知边界）。
 
@@ -139,7 +139,7 @@ The system MUST reject session tokens after their expiry time.
 
 ### 高风险示例（deep）
 
-除 standard 外：提案解释非目标；设计解释回滚；至少两位不同评审人（或同一位评审人分两次）分别记录 independent 与 adversarial 的 pass。对抗评审应主动尝试绕过验收（边界值、权限、数据丢失、回滚失败等），并在 notes 写清攻击面与残余风险。
+除 standard 外：提案解释非目标；设计解释回滚；至少两位不同评审人分别记录 independent 与 adversarial 的 pass（v0.3 起同一评审人含大小写/空白变体的两条 pass 报 `dual-mode-reviewer-separation`，不能 verified）。对抗评审应主动尝试绕过验收（边界值、权限、数据丢失、回滚失败等），并在 notes 写清攻击面与残余风险。
 
 ## 5. 命令参考
 
@@ -171,9 +171,11 @@ The system MUST reject session tokens after their expiry time.
 - `prove --json`: `{change, passed, purpose:"prove", results: [{gate,purpose,passed,exit_code,timed_out,fingerprint_changed,fingerprint,duration_ms,recorded_at,evidence_path,detail,command,result,result_error,report_path,report_sha256}]}`；`result` 是 `{tests_run,tests_passed,tests_failed,tests_errors,tests_skipped}` 或 `null`。
 - `review --json`: `{change,reviewer,mode,verdict,fresh,recorded_at,evidence_path,fingerprint}`
 - `review --json`（v0.3 追加）: `findings`（本次新提）, `resolves`, `open_blocking_findings`；`review` 记录 JSON 还保存 `findings[{id,severity,summary}]` 与 `resolves[]`。
-- `trace --json`: `{change, requirements:[{id,title,operation,capability,statement,acceptance:[{id,title,coverage,gates[]}],tasks[]}], reviews[], issues[]}`
+- `trace --json`: `{change, requirements:[{id,title,operation,capability,statement,acceptance:[{id,title,coverage,gates[]}],tasks[]}], reviews[], findings[], issues[]}`
 - `archive --json`: 成功 `{ok:true, change_id, archive_path, merged_capabilities, specs_before, specs_after, manifest, reverified:true, reverification:[{gate,passed,exit_code,recorded_at,evidence_path}]}`（`reverification[].evidence_path` 为归档目录内相对路径）；被阻断时 `{ok:false, error, change: ChangeReport}` 且退出 1（含重跑失败时的新证据状态）。
-- `rebase --json`: `ChangeReport`；`status --json` 看板；`doctor --json` `{ok, project, generator_version, canonical_capabilities, active_changes, archived_changes, errors, warnings}`。
+- `rebase --json`: `ChangeReport`；`status --json` 看板；`doctor --json` `{ok, project, generator_version, canonical_capabilities, active_changes, archived_changes, errors, warnings, compatibility}`（`compatibility` 为 v0.4 追加，见下）。
+
+**`doctor` 只读 `compatibility` 体检（v0.4）**：`doctor --json` 的 `compatibility` 对象字段为 `status`（`current` / `update-available` / `unsupported`）、`cli_version`、`project_generator_version`、`generator_matches_cli`、`fingerprint_policy_version`、`active_changes`、`active_gates_schemas`（如 `{"2": 1}`）、`legacy_reviews_without_findings`（缺 findings/resolves 字段的旧 review 记录数；仍兼容无需迁移）、`archived_changes`、`archive_policy_versions`（如 `{"1": 4}`）、`legacy_archives_without_reverification`、`unsupported_items`、`recommended_actions`、`notes`。它只读取 `config.json`、活跃 `gates.json`、review 记录与归档 manifest，**不写任何文件、不自动迁移、不改变 `check`/`prove`/`archive` 语义**；`doctor.ok` 仍只由归档/工作区完整性错误决定。活跃 gates schema 不是 2（包括旧 schema 1 或未来 schema）会进入 `unsupported_items` 并给出手工升级动作（`check`/`prove` 照旧拒绝）；旧 v0.1 归档（policy_version 1）不算 unsupported，只统计为 legacy 并给出 `notes`。生成器版本与 CLI 不同提示 `update-available`，可人工决定是否 `init --force` 刷新 Agent 托管文件。人类 `doctor` 输出会打印 `compatibility:` 摘要与 `[ACTION]`/`[INFO]` 行。
 
 `ChangeReport` 字段：`id,title,track,author,phase,verified,can_archive,baseline_stale,tasks{done,total},gates{passed,total},acceptance{covered,total,by_criterion[]},issues[{code,message,severity,hint?}],next_steps[],gate_statuses[],reviews[],findings[{id,severity,summary,status,blocking,raised_by,raised_mode,raised_at,raised_in_fingerprint,resolved_by,resolved_at,resolved_in_fingerprint}],requirements[],task_list[]`。
 
@@ -229,11 +231,11 @@ CI 不应只跑 `check` 就声明测试通过——`check` 读取已有证据；
 | `evidence-stale` | 输入已变；重新 `spechelix prove` |
 | `review-required` | 需要非作者在当前输入上记录评审；确认 `--mode` 与轨道匹配 |
 | `open-tasks` | 完成切片并用 `spechelix task` 勾选 |
-| `invalid-gates` / `unmapped-gate` | 按错误消息修 `gates.json`（v0.2 需要 schema 2 + report）的字段/AC ID，再 `prove` |
+| `invalid-gates` / `unmapped-gate` | 按错误消息修 `gates.json`（当前版本 v0.4 需要 schema 2 + 严格 report）的字段/AC ID，再 `prove` |
 | `gate-failed` 但 exit_code=0 | 查看证据里的 `result`/`result_error`：skipped、零用例、failed/errors 或报告无效；修测试/报告，不要改 evidence 文件 |
 | `locked` | 同一变更有其他操作正在运行；等待后重试。崩溃后才由人确认并移除 `.spechelix/locks/<change>.lock` |
 | `baseline-snapshot-invalid` | 基线快照缺失/被改；从版本控制恢复，或显式 `rebase --reason "refresh baseline snapshot"`（随后重新举证） |
 | `doctor` 报 canonical drift / no archive provenance | 规范只能由 `archive` 修改；不要手改，恢复版本控制中的规范或走正常变更流程 |
 | `archive` 被拒 | 看输出里 Blocking issues，或 `spechelix check <id> --json` |
 | `doctor` 报 archive integrity failed | 归档被改动/损坏；从版本控制恢复，不要手改清单掩盖 |
-| 想撤回未归档变更 | v0.2 仍无 `withdraw` 命令；可把变更目录移出工作区或另开新变更说明，生产使用请先确认不影响协作者（路线图） |
+| 想撤回未归档变更 | 当前版本（v0.4）仍无 `withdraw` 命令；可把变更目录移出工作区或另开新变更说明，生产使用请先确认不影响协作者（路线图） |

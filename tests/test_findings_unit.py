@@ -161,8 +161,8 @@ def test_validate_track_history_accepts_monotonic_and_rejects_corrupt_histories(
     valid = (
         {"event": "created", "track": "light"},
         {"event": "rebased", "reason": "unrelated"},
-        {"event": "retracked", "from": "light", "to": "standard", "reason": "needs review"},
-        {"event": "retracked", "from": "standard", "to": "deep", "reason": "needs adversarial review"},
+        {"event": "retracked", "from": "light", "to": "standard", "reason": "needs review", "at": "2026-12-26T00:00:00Z", "by": "Alice"},
+        {"event": "retracked", "from": "standard", "to": "deep", "reason": "needs adversarial review", "at": "2026-12-26T00:01:00Z", "by": "Alice"},
     )
     effective, issues = validate_track_history(valid)
     assert effective == "deep" and issues == []
@@ -182,3 +182,10 @@ def test_validate_track_history_accepts_monotonic_and_rejects_corrupt_histories(
     for history, needle in cases:
         _, problems = validate_track_history(history)
         assert any(needle in issue for issue in problems), (history, needle, problems)
+    for retracked_event, needle in (
+        ({"event": "retracked", "from": "light", "to": "standard", "reason": "no timestamp"}, "requires a non-empty 'at'"),
+        ({"event": "retracked", "from": "light", "to": "standard", "at": "2026-12-26T00:00:00Z"}, "requires a non-empty 'reason'"),
+        ({"event": "retracked", "from": "light", "to": "standard", "at": "2026-12-26T00:00:00Z", "reason": "x", "by": "  "}, "'by' must be"),
+    ):
+        _, problems = validate_track_history([{"event": "created", "track": "light"}, retracked_event])
+        assert any(needle in issue for issue in problems), (retracked_event, needle, problems)

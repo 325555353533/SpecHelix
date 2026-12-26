@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "gates": [
+    {
+      "id": "tests",
+      "command": "python v02_gate.py",
+      "acceptance": ["AC-001.1"],
+      "report": {"format": "spechelix-json", "path": "evidence/reports/tests.json"}
+    }
+  ]
+}

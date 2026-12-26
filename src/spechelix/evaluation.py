@@ -363,20 +363,16 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
                         f"{', '.join(req.id for req in delta.removed)}.",
                         hint=retrack_hint,
                     )
-                existing_by_id = (
-                    {req.id: req for req in existing.requirements} if existing is not None else {}
-                )
                 for modified in delta.modified:
-                    original = existing_by_id.get(modified.id)
-                    if original is None or original.acceptance != modified.acceptance:
-                        _add(
-                            issues,
-                            "track-too-low",
-                            f"Light track cannot add, remove, or change acceptance criteria of existing "
-                            f"requirement {modified.id} in '{cap}'. Only wording of the title/statement may "
-                            "change while every acceptance criterion stays identical.",
-                            hint=retrack_hint,
-                        )
+                    _add(
+                        issues,
+                        "track-too-low",
+                        f"Light track cannot MODIFY existing requirement {modified.id} in '{cap}'. "
+                        "Only ADDED requirements may use light: identical acceptance criteria do not prove "
+                        "that changed requirement wording preserves the normative meaning. Retrack to "
+                        "standard or deep and obtain independent review.",
+                        hint=retrack_hint,
+                    )
             merged, merge_issues = merge_delta(existing, delta)
             for problem in merge_issues:
                 spec_ok = False

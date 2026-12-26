@@ -827,6 +827,7 @@ class SpecHelix:
                     "from": manifest.track,
                     "to": target_track,
                     "reason": clean_reason,
+                    "by": manifest.author,
                 },
             )
             updated = ChangeManifest(
@@ -1279,6 +1280,116 @@ class SpecHelix:
 
     # ------------------------------------------------------------------ doctor
 
+    def _compatibility_summary(self, active_reports: list[ChangeReport]) -> dict[str, Any]:
+        """Read-only compatibility/upgrade hints for doctor (never writes files).
+
+        This is intentionally informational: ``doctor.ok`` and the existing
+        check/prove/archive behaviour are unchanged. Unknown/future schemas are
+        reported as unsupported (fail-closed) with a manual upgrade action.
+        """
+
+        cli_version = __version__
+        project_generator = self.ws.config.get("generator_version")
+        recommended_actions: list[str] = []
+        unsupported_items: list[str] = []
+        notes: list[str] = []
+        active_gates_schemas: dict[str, int] = {}
+        legacy_reviews = 0
+        for report in active_reports:
+            cdir = self.ws.changes_dir / report.id
+            gates_path = cdir / "gates.json"
+            schema: Any = None
+            try:
+                raw_gates = json.loads(gates_path.read_text(encoding="utf-8"))
+                if isinstance(raw_gates, dict):
+                    schema = raw_gates.get("schema_version")
+            except (OSError, json.JSONDecodeError):
+                schema = None
+            schema_key = (
+                str(schema)
+                if isinstance(schema, int) and not isinstance(schema, bool)
+                else "unknown"
+            )
+            active_gates_schemas[schema_key] = active_gates_schemas.get(schema_key, 0) + 1
+            if schema != 2:
+                unsupported_items.append(
+                    f"Active change '{report.id}' uses gates schema {schema_key}; this CLI supports gates schema 2 only."
+                )
+                recommended_actions.append(
+                    f"Upgrade '{report.id}' manually per docs/usage.md (gates schema 1 -> 2 with structured reports), "
+                    "then re-prove and re-review; no automatic migration is performed."
+                )
+            review_dir = cdir / "evidence" / "reviews"
+            if review_dir.is_dir():
+                for path in sorted(file for file in review_dir.glob("*.json") if file.is_file()):
+                    try:
+                        raw_review = json.loads(path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if (
+                        isinstance(raw_review, dict)
+                        and "findings" not in raw_review
+                        and "resolves" not in raw_review
+                    ):
+                        legacy_reviews += 1
+
+        archive_policy_versions: dict[str, int] = {}
+        legacy_archives = 0
+        if self.ws.archive_dir.is_dir():
+            for folder in sorted(
+                item for item in self.ws.archive_dir.iterdir() if item.is_dir() and not item.name.startswith(".")
+            ):
+                manifest_path = folder / "manifest.json"
+                if not manifest_path.is_file():
+                    continue
+                try:
+                    raw_archive = json.loads(manifest_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                policy = raw_archive.get("policy_version") if isinstance(raw_archive, dict) else None
+                policy_key = (
+                    str(policy)
+                    if isinstance(policy, int) and not isinstance(policy, bool)
+                    else "unknown"
+                )
+                archive_policy_versions[policy_key] = archive_policy_versions.get(policy_key, 0) + 1
+                if not isinstance(raw_archive, dict) or raw_archive.get("archive_reverification") is None:
+                    legacy_archives += 1
+                if policy not in (1, POLICY_VERSION):
+                    unsupported_items.append(
+                        f"Archive '{folder.name}' uses policy_version {policy_key}; this CLI supports "
+                        f"1 (legacy read-only) and {POLICY_VERSION}."
+                    )
+
+        if project_generator != cli_version:
+            recommended_actions.append(
+                f"Project generator is {project_generator or 'unknown'}; CLI is {cli_version}. "
+                "Review docs/compatibility.md; refresh managed agent files explicitly with "
+                "'spechelix init --force' if appropriate (does not migrate gates or evidence)."
+            )
+        if legacy_archives:
+            notes.append(
+                f"{legacy_archives} archive(s) use the legacy v0.1 read-only format without archive_reverification; "
+                "they remain verifiable by doctor and are never migrated automatically."
+            )
+        status = "unsupported" if unsupported_items else ("update-available" if recommended_actions else "current")
+        return {
+            "status": status,
+            "cli_version": cli_version,
+            "project_generator_version": project_generator,
+            "generator_matches_cli": project_generator == cli_version,
+            "fingerprint_policy_version": POLICY_VERSION,
+            "active_changes": len(active_reports),
+            "active_gates_schemas": dict(sorted(active_gates_schemas.items())),
+            "legacy_reviews_without_findings": legacy_reviews,
+            "archived_changes": sum(archive_policy_versions.values()),
+            "archive_policy_versions": dict(sorted(archive_policy_versions.items())),
+            "legacy_archives_without_reverification": legacy_archives,
+            "unsupported_items": unsupported_items,
+            "recommended_actions": recommended_actions,
+            "notes": notes,
+        }
+
     def doctor(self) -> dict[str, Any]:
         """Check workspace, canonical specs, archives, and adapter integrity."""
 
@@ -1386,11 +1497,33 @@ class SpecHelix:
                         f"Archive '{folder.name}' manifest policy_version {declared_policy} is not supported."
                     )
                     continue
-                allowed_fields = (
+                reverify_pre = raw.get("archive_reverification")
+                legacy_prefix = (
+                    f".spechelix/changes/{raw.get('change_id')}/"
+                    if isinstance(raw.get("change_id"), str)
+                    else ".spechelix/changes/"
+                )
+                legacy_v02_layout = False
+                if declared_policy == POLICY_VERSION and isinstance(reverify_pre, dict):
+                    pre_results = reverify_pre.get("results")
+                    if isinstance(pre_results, list):
+                        for pre_item in pre_results:
+                            pre_path = (
+                                pre_item.get("evidence_path") if isinstance(pre_item, dict) else None
+                            )
+                            if isinstance(pre_path, str) and pre_path.startswith(legacy_prefix):
+                                legacy_v02_layout = True
+                                break
+                required_fields = (
                     _ARCHIVE_LEGACY_FIELDS if declared_policy == 1 else _ARCHIVE_REQUIRED_FIELDS
                 )
-                unknown_fields = sorted(set(raw) - _ARCHIVE_REQUIRED_FIELDS)
-                missing_fields = sorted(allowed_fields - set(raw))
+                # v0.2 policy-2 archives wrote generator_version and stored
+                # root-relative re-verification evidence paths. Both are
+                # tolerated only for that legacy layout; current archives keep
+                # archive-relative paths and never carry generator_version.
+                allowed_fields = required_fields | ({"generator_version"} if legacy_v02_layout else set())
+                unknown_fields = sorted(set(raw) - allowed_fields)
+                missing_fields = sorted(required_fields - set(raw))
                 if unknown_fields or missing_fields:
                     parts = []
                     if missing_fields:
@@ -1401,6 +1534,17 @@ class SpecHelix:
                         f"Archive '{folder.name}' manifest has invalid field set ({'; '.join(parts)})."
                     )
                     continue
+                if "generator_version" in raw:
+                    legacy_generator = raw.get("generator_version")
+                    if not isinstance(legacy_generator, str) or not legacy_generator.strip():
+                        errors.append(
+                            f"Archive '{folder.name}' has an invalid legacy generator_version."
+                        )
+                    else:
+                        warnings.append(
+                            f"Archive '{folder.name}' carries the legacy v0.2 informational generator_version "
+                            f"{legacy_generator!r}; it is tolerated for backward compatibility and is not independently verifiable."
+                        )
                 artifacts = raw.get("artifacts")
                 if not isinstance(artifacts, dict) or not all(
                     isinstance(key, str) and isinstance(value, str)
@@ -1459,13 +1603,15 @@ class SpecHelix:
                             )
 
                 archived_at_raw = raw.get("archived_at")
+                archived_dt: datetime | None = None
                 if not isinstance(archived_at_raw, str) or not archived_at_raw.strip():
                     errors.append(f"Archive '{folder.name}' manifest has no valid archived_at.")
                 else:
                     try:
-                        archived_dt = datetime.fromisoformat(archived_at_raw.replace("Z", "+00:00"))
-                        if archived_dt.tzinfo is None:
+                        parsed_archived_dt = datetime.fromisoformat(archived_at_raw.replace("Z", "+00:00"))
+                        if parsed_archived_dt.tzinfo is None:
                             raise ValueError("missing timezone")
+                        archived_dt = parsed_archived_dt
                         expected_date = archived_dt.astimezone().strftime("%Y-%m-%d")
                         if not folder.name.startswith(expected_date + "-"):
                             errors.append(
@@ -1629,11 +1775,29 @@ class SpecHelix:
                                     if item.get("passed") is not True or item.get("exit_code") != 0:
                                         errors.append(f"{label} is not a passing re-verification result.")
                                         reverify_ok = False
-                                    rel_evidence = item.get("evidence_path")
+                                    raw_rel_evidence = item.get("evidence_path")
+                                    if not isinstance(raw_rel_evidence, str):
+                                        raw_rel_evidence = None
+                                    rel_evidence = raw_rel_evidence
+                                    if raw_rel_evidence is not None and raw_rel_evidence.startswith(
+                                        ".spechelix/changes/"
+                                    ):
+                                        if not (
+                                            legacy_v02_layout
+                                            and raw_rel_evidence.startswith(legacy_prefix)
+                                        ):
+                                            errors.append(
+                                                f"{label} uses a root-relative evidence_path that is only accepted "
+                                                "for legacy v0.2 archives."
+                                            )
+                                            reverify_ok = False
+                                            continue
+                                        rel_evidence = raw_rel_evidence[len(legacy_prefix) :]
                                     if (
                                         not isinstance(rel_evidence, str)
                                         or rel_evidence not in artifacts
                                         or not rel_evidence.startswith("evidence/gates/")
+                                        or ".." in rel_evidence.split("/")
                                     ):
                                         errors.append(f"{label} evidence_path is missing from archived artifacts.")
                                         reverify_ok = False
@@ -1665,6 +1829,33 @@ class SpecHelix:
                                     if not green_ok:
                                         errors.append(
                                             f"{label} evidence has no green structured result: {green_error}."
+                                        )
+                                        reverify_ok = False
+                                        continue
+                                    recorded_at_raw = item.get("recorded_at")
+                                    try:
+                                        if not isinstance(recorded_at_raw, str) or archived_dt is None:
+                                            raise ValueError("missing timestamp")
+                                        recorded_dt = datetime.fromisoformat(
+                                            recorded_at_raw.replace("Z", "+00:00")
+                                        )
+                                        if recorded_dt.tzinfo is None:
+                                            raise ValueError("missing timezone")
+                                        age_seconds = (archived_dt - recorded_dt).total_seconds()
+                                        if age_seconds < 0:
+                                            errors.append(
+                                                f"{label} recorded_at is later than the archive archived_at timestamp."
+                                            )
+                                            reverify_ok = False
+                                        elif age_seconds > 300:
+                                            errors.append(
+                                                f"{label} recorded_at is more than 300 seconds before archived_at; "
+                                                "the archive timestamps are inconsistent with the re-verification evidence."
+                                            )
+                                            reverify_ok = False
+                                    except ValueError:
+                                        errors.append(
+                                            f"{label} recorded_at is not a valid ISO-8601 timestamp with timezone."
                                         )
                                         reverify_ok = False
                                         continue
@@ -1757,6 +1948,7 @@ class SpecHelix:
                     f"Active change '{report.id}' is {report.phase} with {len(report.errors)} open check issue(s)."
                 )
 
+        compatibility = self._compatibility_summary(active_reports)
         return {
             "ok": not errors,
             "project": self.ws.project,
@@ -1766,6 +1958,7 @@ class SpecHelix:
             "archived_changes": archived_count,
             "errors": errors,
             "warnings": warnings,
+            "compatibility": compatibility,
         }
 
 

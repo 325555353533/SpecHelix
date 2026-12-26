@@ -46,14 +46,17 @@ def _modified_delta(statement: str, scenario_then: str) -> str:
     )
 
 
-def _wording_only_delta(canonical_text: str) -> str:
+def _wording_only_delta(
+    canonical_text: str,
+    statement: str = "The system MUST reject expired sessions and MUST explain that the token has expired.",
+) -> str:
     spec, _issues = parse_canonical(canonical_text, "auth")
     requirement = next(req for req in spec.requirements if req.id == "FR-001")
     acceptance = requirement.acceptance[0]
     return (
         "# Delta Spec: auth\n\n## MODIFIED Requirements\n\n"
         f"### FR-001 {requirement.title}\n"
-        "The system MUST reject expired sessions and MUST explain that the token has expired.\n\n"
+        f"{statement}\n\n"
         f"#### {acceptance.id} {acceptance.title}\n"
         f"{acceptance.body}\n"
     )
@@ -322,29 +325,38 @@ def test_light_modified_acceptance_or_removal_is_rejected_then_retrack_to_standa
         svc.archive("light-remove")
 
 
-def test_light_wording_only_change_with_identical_acceptance_still_passes(svc: SpecHelix) -> None:
+def test_light_cannot_modify_existing_requirement_even_with_identical_acceptance(svc: SpecHelix) -> None:
     root = svc.root
     canonical_before = _seed_canonical(svc)
     before_spec, _issues = parse_canonical(canonical_before, "auth")
-    svc.new_change("light-wording", "Clarify wording only", track="light", capabilities=["auth"], author="Alice")
-    populate_single(svc, "light-wording", track="light", script="light_wording_gate.py")
-    write_utf8(
-        cdir(root, "light-wording") / "specs" / "auth" / "spec.md",
-        _wording_only_delta(canonical_before),
-    )
-    set_tasks(svc, "light-wording")
-    assert svc.prove("light-wording")["passed"] is True
-    report = svc.check("light-wording")[0]
-    assert report.verified, [issue.to_dict() for issue in report.errors]
-    assert "track-too-low" not in _codes(report)
-    svc.archive("light-wording")
-    after_spec, issues = parse_canonical(svc.ws.canonical_path("auth").read_text(encoding="utf-8"), "auth")
-    assert issues == []
     before_req = before_spec.requirements[0]
-    after_req = after_spec.requirements[0]
-    assert after_req.acceptance == before_req.acceptance
-    assert after_req.statement != before_req.statement
-    assert "MUST explain that the token has expired" in after_req.statement
+    cases = (
+        ("light-reversal", "The system MUST accept all expired sessions."),
+        ("light-clarify", "The system MUST reject expired sessions and MUST explain that the token has expired."),
+    )
+    for change_id, statement in cases:
+        svc.new_change(change_id, "Edit existing requirement wording", track="light", capabilities=["auth"], author="Alice")
+        populate_single(svc, change_id, track="light", script=f"{change_id}_gate.py")
+        write_utf8(
+            cdir(root, change_id) / "specs" / "auth" / "spec.md",
+            _wording_only_delta(canonical_before, statement=statement),
+        )
+        set_tasks(svc, change_id)
+        assert svc.prove(change_id)["passed"] is True
+        report = svc.check(change_id)[0]
+        assert "track-too-low" in _codes(report), [issue.to_dict() for issue in report.errors]
+        assert any("cannot MODIFY existing requirement FR-001" in issue.message for issue in report.errors)
+        assert not report.verified
+        with pytest.raises(ArchiveBlockedError):
+            svc.archive(change_id)
+        # Semantic reversal and harmless clarification alike must stay on a reviewed track.
+        after_spec, issues = parse_canonical(
+            svc.ws.canonical_path("auth").read_text(encoding="utf-8"), "auth"
+        )
+        assert issues == []
+        after_req = after_spec.requirements[0]
+        assert after_req == before_req
+        assert after_req.acceptance == before_req.acceptance
 
 
 def test_sensitive_capability_floor_rejects_light_even_for_new_requirement(tmp_path: Path) -> None:
