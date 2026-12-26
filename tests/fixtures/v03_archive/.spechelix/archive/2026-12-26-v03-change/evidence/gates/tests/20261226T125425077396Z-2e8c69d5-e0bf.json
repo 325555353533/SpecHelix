@@ -3,12 +3,12 @@
     "AC-001.1"
   ],
   "change_id": "v03-change",
-  "code_digest": "15163ecb15f38dcbedb451a9dd4f2eb5e31e112de81be3c31ab79ed42d6b20c8",
-  "command": "D:\\d盘\\spechelix\\.venv\\Scripts\\python.exe _run_test_gate.py check.py .spechelix/changes/v03-change/evidence/reports/tests.json",
-  "duration_ms": 328,
+  "code_digest": "53627a60ecdc3a9aa0d529a55c2d767016671cd5b984d21b580d6c4124d75f24",
+  "command": "python _run_test_gate.py check.py .spechelix/changes/v03-change/evidence/reports/tests.json",
+  "duration_ms": 156,
   "exit_code": 0,
-  "fingerprint": "1996073b16594fbef17ae51d77032324b56998b86464b677f8936a58d60f5778",
-  "fingerprint_after": "1996073b16594fbef17ae51d77032324b56998b86464b677f8936a58d60f5778",
+  "fingerprint": "2e8c69d5377a78d9dd4b733be0a05312834a439af712355122022d3306ea2447",
+  "fingerprint_after": "2e8c69d5377a78d9dd4b733be0a05312834a439af712355122022d3306ea2447",
   "fingerprint_changed": false,
   "gate_id": "tests",
   "git": {
@@ -32,8 +32,8 @@
   },
   "passed": true,
   "policy_version": 2,
-  "purpose": "prove",
-  "recorded_at": "2026-12-26T12:16:32.085257Z",
+  "purpose": "archive",
+  "recorded_at": "2026-12-26T12:54:25.077396Z",
   "report": {
     "format": "spechelix-json",
     "path": "evidence/reports/tests.json",
@@ -49,7 +49,7 @@
   "result_error": null,
   "result_ok": true,
   "schema_version": 1,
-  "started_at": "2026-12-26T12:16:32.085257Z",
+  "started_at": "2026-12-26T12:54:25.077396Z",
   "timed_out": false,
   "timeout_seconds": 300,
   "track": "standard"

@@ -354,3 +354,26 @@ def test_global_diagnostics_flag_keeps_error_exit_and_prints_last_line(
     assert diagnostics["compute_calls"] == 0
     assert diagnostics["git_subprocess_count"] == 0
     assert diagnostics["timings_ms"] == {}
+
+
+def test_global_diagnostics_flag_on_argparse_error_keeps_error_and_exit_code(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for argv in (["--diagnostics", "no-such-command"], ["--diagnostics", "new", "missing-title"]):
+        with pytest.raises(SystemExit) as exc:
+            main(argv)
+        captured = capsys.readouterr()
+        assert exc.value.code == 2
+        lines = captured.err.splitlines()
+        assert "error:" in captured.err
+        payload = json.loads(lines[-1])["fingerprint_diagnostics"]
+        assert payload["compute_calls"] == 0
+        assert payload["git_subprocess_count"] == 0
+        assert payload["timings_ms"] == {}
+
+        with pytest.raises(SystemExit) as plain_exc:
+            main(argv[1:])
+        plain = capsys.readouterr()
+        assert plain_exc.value.code == exc.value.code == 2
+        assert captured.err.splitlines()[:-1] == plain.err.splitlines()
+        assert captured.out == plain.out == ""

@@ -142,13 +142,30 @@ def test_gd03_path_membership_is_asserted_directly(golden_tmp: Path) -> None:
     assert "nested/a.secret" not in base_paths
 
 
+def test_git_fixture_config_is_isolated(golden_tmp: Path) -> None:
+    """The product's own git calls must see the pinned local config, not user config."""
+
+    root = golden_tmp / "git-config"
+    gf.run_case("GD-02", root)
+    config = (root / ".git" / "config").read_text(encoding="utf-8").casefold()
+    assert "autocrlf = false" in config
+    assert "filemode = false" in config
+    assert "excludesfile" in config
+    assert "attributesfile" in config
+    assert "golden-empty-excludes" in config
+    # The context manager restores the caller's environment afterwards.
+    before = dict(os.environ)
+    with gf.isolated_git_environment():
+        assert os.environ["GIT_CONFIG_NOSYSTEM"] == "1"
+        assert os.environ["GIT_CONFIG_GLOBAL"] == os.devnull
+    assert dict(os.environ) == before
+
+
 @pytest.mark.parametrize("case_id", SYMLINK_CASES)
 def test_golden_digest_symlink_cases_match_oracle(case_id: str, golden_tmp: Path) -> None:
-    if not gf.can_create_symlinks(golden_tmp):
-        pytest.skip(
-            "Windows host cannot create symbolic links (WinError 1314); "
-            "POSIX runner must provide the real GD-04 run"
-        )
+    unavailable = gf.symlink_unavailability(golden_tmp)
+    if unavailable is not None:
+        pytest.skip(unavailable + "; POSIX runner must provide the real GD-04 run")
     steps = gf.run_case(case_id, golden_tmp / case_id)
     _assert_case_matches(case_id, steps, ORACLE["cases"][case_id])
 
@@ -262,8 +279,35 @@ def test_gd06_assessment_state_follows_real_inputs(tmp_path: Path) -> None:
     report_file.write_bytes(original_report)
     assert svc.check("gd06-change")[0].verified is True
 
+    # Findings live inside review records.  Adding one must not change the
+    # binding digest, but the assessment must surface it.
+    change_dir = cdir(root, "gd06-change")
+    manifest = svc.ws.read_manifest(change_dir)
+    digest_before = compute_fingerprint(root, change_dir, manifest).digest
+    review_dir = change_dir / "evidence" / "reviews"
+    review_file = sorted(review_dir.glob("*.json"))[0]
+    original_review = review_file.read_text(encoding="utf-8")
+    review_payload = json.loads(original_review)
+    review_payload["findings"] = [
+        {
+            "id": "F1",
+            "severity": "minor",
+            "summary": "Minor finding added in the GD-06 evaluation test.",
+        }
+    ]
+    review_file.write_text(json.dumps(review_payload), encoding="utf-8")
+    assert compute_fingerprint(root, change_dir, manifest).digest == digest_before
+    with_finding = svc.check("gd06-change")[0]
+    assert with_finding.verified is True  # a minor finding is a warning, not a blocker
+    assert "open-minor-findings" in {issue.code for issue in with_finding.issues}
+    assert any(
+        finding["id"] == "F1" and finding["severity"] == "minor"
+        for finding in with_finding.findings
+    )
+    review_file.write_text(original_review, encoding="utf-8")
+    assert svc.check("gd06-change")[0].verified is True
+
     # Review state comes from the review records on disk.
-    review_dir = cdir(root, "gd06-change") / "evidence" / "reviews"
     review_files = sorted(review_dir.glob("*.json"))
     assert review_files
     saved_review = review_files[0].read_bytes()

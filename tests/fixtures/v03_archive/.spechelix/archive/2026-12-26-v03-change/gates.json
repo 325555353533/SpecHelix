@@ -3,7 +3,7 @@
   "gates": [
     {
       "id": "tests",
-      "command": "D:\\d\u76d8\\spechelix\\.venv\\Scripts\\python.exe _run_test_gate.py check.py .spechelix/changes/v03-change/evidence/reports/tests.json",
+      "command": "python _run_test_gate.py check.py .spechelix/changes/v03-change/evidence/reports/tests.json",
       "acceptance": [
         "AC-001.1"
       ],

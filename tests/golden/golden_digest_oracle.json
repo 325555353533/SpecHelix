@@ -711,7 +711,7 @@
       ]
     },
     "GD-04": {
-      "oracle_note": "Windows host cannot create symbolic links (WinError 1314): oracle is contract-derived; POSIX run is still required",
+      "oracle_note": "Windows host cannot create symbolic links (WinError 1314: missing SeCreateSymbolicLinkPrivilege); oracle is contract-derived; POSIX run is still required",
       "spec_derived": true,
       "steps": [
         {
@@ -818,7 +818,7 @@
         },
         {
           "expected": {
-            "code_digest": "3e82affa00743b02e1c58d6a1da2e281c9b879dcf9f415d72c0882fd79f93ba2",
+            "code_digest": "cbc9fb2fd11c1e7c98c407e6b2b166c8beb731f5ee605435628fd317ccaf2019",
             "entries": [
               {
                 "kind": "symlink",
@@ -846,15 +846,15 @@
               {
                 "kind": "file",
                 "path": "target.txt",
-                "sha256": "54159f67ea938888680b296678d59d36c89fc3f8fdd3610b006a26188263ede7"
+                "sha256": "f5b67c719724f15a13b00de3d697c3760c920c94c88b11af8c6e3e2af1482723"
               },
               {
                 "kind": "file",
                 "path": "target2.txt",
-                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+                "sha256": "12b9a67c0fa8e20262bb2dbf3ff89514abdc3f1168d979442e874c936a35b9c5"
               }
             ],
-            "evidence_binding_digest": "dc0885ce92fa232b4b81893111a6c52d9cc3a3d8b9f92fcee87a393351f0f162",
+            "evidence_binding_digest": "41ba04598e221a58a3d44782b33ff1891a6c9c1353ca2372ef8beec12d95da35",
             "file_count": 6,
             "paths": [
               "broken_link",
@@ -869,7 +869,7 @@
         },
         {
           "expected": {
-            "code_digest": "3e82affa00743b02e1c58d6a1da2e281c9b879dcf9f415d72c0882fd79f93ba2",
+            "code_digest": "cbc9fb2fd11c1e7c98c407e6b2b166c8beb731f5ee605435628fd317ccaf2019",
             "entries": [
               {
                 "kind": "symlink",
@@ -897,15 +897,15 @@
               {
                 "kind": "file",
                 "path": "target.txt",
-                "sha256": "54159f67ea938888680b296678d59d36c89fc3f8fdd3610b006a26188263ede7"
+                "sha256": "f5b67c719724f15a13b00de3d697c3760c920c94c88b11af8c6e3e2af1482723"
               },
               {
                 "kind": "file",
                 "path": "target2.txt",
-                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+                "sha256": "12b9a67c0fa8e20262bb2dbf3ff89514abdc3f1168d979442e874c936a35b9c5"
               }
             ],
-            "evidence_binding_digest": "dc0885ce92fa232b4b81893111a6c52d9cc3a3d8b9f92fcee87a393351f0f162",
+            "evidence_binding_digest": "41ba04598e221a58a3d44782b33ff1891a6c9c1353ca2372ef8beec12d95da35",
             "file_count": 6,
             "paths": [
               "broken_link",
@@ -921,7 +921,7 @@
       ]
     },
     "GD-04G": {
-      "oracle_note": "Windows host cannot create symbolic links (WinError 1314): oracle is contract-derived; POSIX run is still required",
+      "oracle_note": "Windows host cannot create symbolic links (WinError 1314: missing SeCreateSymbolicLinkPrivilege); oracle is contract-derived; POSIX run is still required",
       "spec_derived": true,
       "steps": [
         {
@@ -1614,7 +1614,7 @@
         },
         {
           "expected": {
-            "code_digest": "e9f56c2b9df682a0db3923cf441123b02ba70d572525abcb49fb9d5af720bf06",
+            "code_digest": "6c72a4c15d71c2c7aedfe08a875813f7ee8d3aeb5120bbce5c892629adc31124",
             "entries": [
               {
                 "kind": "file",
@@ -1628,23 +1628,53 @@
               },
               {
                 "kind": "file",
-                "path": "renamed_c.py",
+                "path": "moved/c.py",
                 "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
               }
             ],
-            "evidence_binding_digest": "9cc25e658d5c1831d924ba60c3625c5c7acef88d759d3ec7c58750a41f24cdd9",
+            "evidence_binding_digest": "f5fa2e790249849b4ea873243e65bb804b66dfd933e29e03b7ee3fc9913885be",
             "file_count": 3,
             "paths": [
               "a.txt",
               "extra.txt",
-              "renamed_c.py"
+              "moved/c.py"
+            ]
+          },
+          "id": "move_file"
+        },
+        {
+          "expected": {
+            "code_digest": "aca3066e788fb3cffbe55db89b1b1b72f7ad229613b6d53fd5aed3e063c7adae",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "extra.txt",
+                "sha256": "65110ea3b8b62b0c09742c368bf1527f0978b06dff7a1371ef7b4c98e244d91a"
+              },
+              {
+                "kind": "file",
+                "path": "moved/c_renamed.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              }
+            ],
+            "evidence_binding_digest": "dfe07a5bcab5104498e1886f0fef6bfae2ee7d089a08f3ee3776595504b93be7",
+            "file_count": 3,
+            "paths": [
+              "a.txt",
+              "extra.txt",
+              "moved/c_renamed.py"
             ]
           },
           "id": "rename_file"
         },
         {
           "expected": {
-            "code_digest": "04d6361cab08fcafff3d9b47330de33a0c2ad8262b31d44b2134af3cebdd54f4",
+            "code_digest": "a926b0842137abd4b4c1376cc4254e84cede2fb0712aebdf939387e1adb06f65",
             "entries": [
               {
                 "kind": "file",
@@ -1663,24 +1693,24 @@
               },
               {
                 "kind": "file",
-                "path": "renamed_c.py",
+                "path": "moved/c_renamed.py",
                 "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
               }
             ],
-            "evidence_binding_digest": "e335844491bbaa1def9aff620da51d925ee7795c0bb15c807eea0d2a962137f1",
+            "evidence_binding_digest": "ef289e9c03e6583bcd8cf73f6b14404ce796abbf42e1e7cbe4b51aea08238762",
             "file_count": 4,
             "paths": [
               "a.txt",
               "copy_of_a.txt",
               "extra.txt",
-              "renamed_c.py"
+              "moved/c_renamed.py"
             ]
           },
           "id": "same_content_new_path"
         },
         {
           "expected": {
-            "code_digest": "04d6361cab08fcafff3d9b47330de33a0c2ad8262b31d44b2134af3cebdd54f4",
+            "code_digest": "a926b0842137abd4b4c1376cc4254e84cede2fb0712aebdf939387e1adb06f65",
             "entries": [
               {
                 "kind": "file",
@@ -1699,17 +1729,17 @@
               },
               {
                 "kind": "file",
-                "path": "renamed_c.py",
+                "path": "moved/c_renamed.py",
                 "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
               }
             ],
-            "evidence_binding_digest": "e335844491bbaa1def9aff620da51d925ee7795c0bb15c807eea0d2a962137f1",
+            "evidence_binding_digest": "ef289e9c03e6583bcd8cf73f6b14404ce796abbf42e1e7cbe4b51aea08238762",
             "file_count": 4,
             "paths": [
               "a.txt",
               "copy_of_a.txt",
               "extra.txt",
-              "renamed_c.py"
+              "moved/c_renamed.py"
             ]
           },
           "id": "permission_only"

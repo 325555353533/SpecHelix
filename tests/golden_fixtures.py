@@ -15,10 +15,12 @@ and configuration, and relative link targets so the result is reproducible.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -182,6 +184,39 @@ def init_git(root: Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     _git(root, "init", "-q")
     _git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+    # Persist the isolated settings in the repo-local config so the product's
+    # own Git subprocesses (which never receive _git_env()) see the same values.
+    _git(root, "config", "core.autocrlf", "false")
+    _git(root, "config", "core.filemode", "false")
+    _git(root, "config", "core.symlinks", "true")
+    _git(root, "config", "commit.gpgsign", "false")
+    empty_excludes = root / ".git" / "golden-empty-excludes"
+    empty_excludes.write_bytes(b"")
+    _git(root, "config", "core.excludesFile", str(empty_excludes))
+    empty_attributes = root / ".git" / "golden-empty-attributes"
+    empty_attributes.write_bytes(b"")
+    _git(root, "config", "core.attributesFile", str(empty_attributes))
+
+
+@contextlib.contextmanager
+def isolated_git_environment():
+    """Pin the variables that could make the product's git calls non-hermetic."""
+
+    names = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "GIT_DIR", "GIT_WORK_TREE")
+    previous = {name: os.environ.get(name) for name in names}
+    os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
+    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+    os.environ["GIT_CONFIG_SYSTEM"] = os.devnull
+    os.environ.pop("GIT_DIR", None)
+    os.environ.pop("GIT_WORK_TREE", None)
+    try:
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def git_add_commit(root: Path, message: str, *, allow_empty: bool = False) -> None:
@@ -366,8 +401,11 @@ def _symlink(link: Path, target: str) -> None:
     os.symlink(target, link)
 
 
-def can_create_symlinks(directory: Path) -> bool:
-    """Best-effort probe: create a real symlink under *directory*."""
+def symlink_unavailability(directory: Path) -> str | None:
+    """Return a reason only for a confirmed platform permission limitation.
+
+    Other errors are re-raised: they must not silently become a skip.
+    """
 
     directory.mkdir(parents=True, exist_ok=True)
     probe = directory / ".symlink-probe"
@@ -375,20 +413,39 @@ def can_create_symlinks(directory: Path) -> bool:
     try:
         target.write_bytes(b"x")
         os.symlink(target.name, probe)
-        return probe.is_symlink()
-    except (OSError, NotImplementedError):
-        return False
+        if not probe.is_symlink():
+            raise RuntimeError("os.symlink returned without creating a symbolic link")
+        return None
+    except NotImplementedError as exc:
+        return f"symbolic links are not supported on this platform: {exc}"
+    except OSError as exc:
+        winerror = getattr(exc, "winerror", None)
+        if os.name == "nt" and winerror == 1314:
+            return (
+                "Windows host cannot create symbolic links "
+                "(WinError 1314: missing SeCreateSymbolicLinkPrivilege)"
+            )
+        if os.name != "nt" and exc.errno in (errno.EPERM, errno.EACCES):
+            return f"POSIX host cannot create symbolic links ({exc})"
+        raise
     finally:
         for path in (probe, target):
             with contextlib.suppress(OSError):
                 path.unlink()
 
 
+def can_create_symlinks(directory: Path) -> bool:
+    """True when a real symlink can actually be created under *directory*."""
+
+    return symlink_unavailability(directory) is None
+
+
 def run_gd04(root: Path) -> list[tuple[str, dict[str, Any]]]:
     """Non-Git symlink semantics (valid, broken, directory, outside target)."""
 
-    if not can_create_symlinks(root):
-        raise SymlinkUnavailable("host cannot create symbolic links (needs permission)")
+    unavailable = symlink_unavailability(root)
+    if unavailable is not None:
+        raise SymlinkUnavailable(unavailable)
 
     _write(root, "target.txt", b"target v1\n")
     _write(root, "target2.txt", b"target two\n")
@@ -407,8 +464,9 @@ def run_gd04(root: Path) -> list[tuple[str, dict[str, Any]]]:
     _symlink(root / "link_valid", "target2.txt")
     steps.append(("link_text_changed", summarize(root, change)))
 
-    # The link target is itself in the source set: its content still counts.
-    _write(root, "target.txt", b"target v2 changed\n")
+    # The current link target (target2.txt) is itself in the source set: its
+    # content still counts even though the link hashes only the target text.
+    _write(root, "target2.txt", b"target two changed\n")
     steps.append(("in_set_target_changed", summarize(root, change)))
 
     # A target outside the source set (dist/ is excluded) changes nothing.
@@ -421,8 +479,9 @@ def run_gd04(root: Path) -> list[tuple[str, dict[str, Any]]]:
 def run_gd04_git(root: Path) -> list[tuple[str, dict[str, Any]]]:
     """Git includes a directory symlink as a symlink entry; non-Git does not."""
 
-    if not can_create_symlinks(root):
-        raise SymlinkUnavailable("host cannot create symbolic links (needs permission)")
+    unavailable = symlink_unavailability(root)
+    if unavailable is not None:
+        raise SymlinkUnavailable(unavailable)
 
     init_git(root)
     _write(root, "target.txt", b"target v1\n")
@@ -503,6 +562,25 @@ def run_gd05(root: Path) -> list[tuple[str, dict[str, Any]]]:
 # GD-06: excluded inputs leave the binding digest unchanged
 
 
+def _golden_review_record(fingerprint: str, findings: list[dict[str, str]] | None = None) -> bytes:
+    """A structurally valid review record (findings live inside the record)."""
+
+    record = {
+        "schema_version": 1,
+        "change_id": GOLDEN_CHANGE_ID,
+        "reviewer": "Golden Reviewer",
+        "mode": "independent",
+        "verdict": "pass",
+        "notes": "Golden fixture review record; only its presence affects the assessment.",
+        "recorded_at": "2026-01-01T00:00:00.000000Z",
+        "fingerprint": fingerprint,
+        "git": {"is_repo": False, "head": None, "branch": None, "dirty": None, "changed_files": []},
+        "findings": findings or [],
+        "resolves": [],
+    }
+    return (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
 def run_gd06(root: Path) -> list[tuple[str, dict[str, Any]]]:
     steps: list[tuple[str, dict[str, Any]]] = []
     for variant in (
@@ -526,11 +604,24 @@ def run_gd06(root: Path) -> list[tuple[str, dict[str, Any]]]:
         elif variant == "tasks_text":
             _append(change_dir / "tasks.md", b"- [ ] T002 Another task written later.\n")
         elif variant == "review_record":
-            _write(change_dir, "evidence/reviews/review.json", b'{"verdict": "pass"}\n')
+            digest = summarize(root, change)["evidence_binding_digest"]
+            _write(
+                change_dir,
+                "evidence/reviews/golden-review.json",
+                _golden_review_record(digest),
+            )
         elif variant == "gate_evidence":
             _write(change_dir, "evidence/gates/tests/run.json", b'{"passed": true}\n')
         elif variant == "findings":
-            _write(change_dir, "evidence/findings/f1.json", b'{"id": "F1", "severity": "minor"}\n')
+            digest = summarize(root, change)["evidence_binding_digest"]
+            _write(
+                change_dir,
+                "evidence/reviews/golden-review.json",
+                _golden_review_record(
+                    digest,
+                    [{"id": "F1", "severity": "minor", "summary": "A minor golden fixture finding."}],
+                ),
+            )
 
         steps.append((variant, summarize(root, change)))
     return steps
@@ -562,29 +653,48 @@ def run_gd07(root: Path) -> list[tuple[str, dict[str, Any]]]:
 
     # Same-size rewrite plus mtime restored: content hashing must still see it.
     a = root / "a.txt"
-    stat = os.stat(a)
+    a_stat = os.stat(a)
     _write(root, "a.txt", b"zzzz\n")
-    os.utime(a, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    os.utime(a, ns=(a_stat.st_atime_ns, a_stat.st_mtime_ns))
     steps.append(("same_size_rewrite_restore_mtime", summarize(root, change)))
 
     # mtime-only change (no content change).
-    os.utime(a, ns=(stat.st_atime_ns + 2_000_000_000, stat.st_mtime_ns + 2_000_000_000))
+    os.utime(a, ns=(a_stat.st_atime_ns + 2_000_000_000, a_stat.st_mtime_ns + 2_000_000_000))
     steps.append(("mtime_only", summarize(root, change)))
 
-    # Add, delete, rename, duplicate content at a new path.
+    # Add, delete, move, rename, duplicate content at a new path.
     _write(root, "extra.txt", b"extra\n")
     steps.append(("add_file", summarize(root, change)))
     (root / "b.txt").unlink()
     steps.append(("delete_file", summarize(root, change)))
-    os.replace(root / "dir" / "c.py", root / "renamed_c.py")
+    (root / "moved").mkdir()
+    os.replace(root / "dir" / "c.py", root / "moved" / "c.py")
+    steps.append(("move_file", summarize(root, change)))
+    os.replace(root / "moved" / "c.py", root / "moved" / "c_renamed.py")
     steps.append(("rename_file", summarize(root, change)))
     shutil.copyfile(root / "a.txt", root / "copy_of_a.txt")
     steps.append(("same_content_new_path", summarize(root, change)))
 
-    # Permission-only change (POSIX chmod; Windows toggles the read-only bit).
-    os.chmod(root / "a.txt", 0o755)
+    # Permission-only change must really change a permission bit.
+    a_path = root / "a.txt"
+    before_mode = stat.S_IMODE(a_path.stat().st_mode)
+    if os.name == "nt":
+        os.chmod(a_path, 0o444)  # clears the write bit on Windows
+    else:
+        os.chmod(a_path, 0o755)  # adds the execute bit on POSIX
+    after_mode = stat.S_IMODE(a_path.stat().st_mode)
+    if after_mode == before_mode:
+        raise AssertionError(
+            f"permission_only step did not change the mode: before={oct(before_mode)} "
+            f"after={oct(after_mode)}"
+        )
     steps.append(("permission_only", summarize(root, change)))
-    os.chmod(root / "a.txt", 0o666)  # restore writability so cleanup can remove it
+    if os.name == "nt":
+        os.chmod(a_path, 0o666)
+    else:
+        os.chmod(a_path, 0o644)
+    if stat.S_IMODE(a_path.stat().st_mode) != before_mode:
+        raise AssertionError("permission_only step did not restore the original mode")
 
     return steps
 
@@ -615,4 +725,5 @@ def run_case(case_id: str, root: Path) -> list[tuple[str, dict[str, Any]]]:
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
-    return _CASES[case_id](root)
+    with isolated_git_environment():
+        return _CASES[case_id](root)

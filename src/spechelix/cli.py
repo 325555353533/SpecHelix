@@ -655,6 +655,11 @@ def _run_command(args: argparse.Namespace) -> int:
         return 130
 
 
+def _emit_diagnostics(diagnostics: Any) -> None:
+    payload = {"fingerprint_diagnostics": diagnostics.to_dict()}
+    print(json.dumps(payload, ensure_ascii=True, sort_keys=True), file=sys.stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -662,13 +667,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             with contextlib.suppress(ValueError, OSError):
                 reconfigure(errors="replace")
     parser = build_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
-    if not getattr(args, "diagnostics", False):
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    if "--diagnostics" not in raw:
+        args = parser.parse_args(raw)
         return _run_command(args)
     with fingerprint_diagnostics() as diagnostics:
+        try:
+            args = parser.parse_args(raw)
+        except SystemExit:
+            # argparse already printed its usage/error with the original exit
+            # code; append the independent diagnostics line before re-raising.
+            _emit_diagnostics(diagnostics)
+            raise
         code = _run_command(args)
-    payload = {"fingerprint_diagnostics": diagnostics.to_dict()}
-    print(json.dumps(payload, ensure_ascii=True, sort_keys=True), file=sys.stderr)
+    _emit_diagnostics(diagnostics)
     return code
 
 
