@@ -2,7 +2,7 @@
 
 本项目遵循语义化版本；日期为 Asia/Shanghai。早期迭代记录按“基线 → 迭代一 → 迭代二 → 迭代三”保留，不删除历史缺口。
 
-## [Unreleased] — v0.5.0（PR-01 Golden Digest 契约与诊断；PR-02 共享源树快照）
+## [Unreleased] — v0.5.0（PR-01 Golden Digest 契约与诊断；PR-02 共享源树快照；PR-03 门禁前后独立核验）
 
 > 进行中的 v0.5.0 第一项；版本号保持 0.4.0，不是发布。旧摘要语义与默认路径输出均未改变。
 
@@ -10,6 +10,7 @@
 - **三代真实归档 + 破坏副本（GD-08）**：除 v0.1 LedgerLite 示例与 v0.2 fixture 外，新增由 v0.3.0（commit `784f686`）真实证明/评审/归档的 `tests/fixtures/v03_archive/`；`doctor` 结果与旧版 oracle 比对，归档运行前后文件哈希不变，故意改坏副本的错误与旧版一致。
 - **默认关闭的指纹诊断**：`src/spechelix/fingerprint.py` 新增 `FingerprintDiagnostics` 与 `fingerprint_diagnostics()` ContextVar 上下文；`src/spechelix/cli.py` 新增全局 `--diagnostics`（放在子命令之前）。开启时按类别统计 Git 子命令数量，记录 enumerate/content_hash/binding/git_audit/total 阶段耗时并只在 stderr 输出一行 JSON；默认不采集、不打印、结果不变。嵌套上下文、异常与下次调用互不串数据；只读 `check` 开关前后工作树不变。详见 `docs/usage.md`。
 - **PR-02 共享源树快照**：`fingerprint.py` 拆出 `collect_source()` 与 `bind_change()`（原 `compute_fingerprint` 委托两者），同次采集只做一次 Git 顶层探测；新增 `snapshot.py` 的惰性 `ReadScope`，`SpecHelix.check()`（以及 `status`、`next`、`trace` 的入口）一次查询只采集一次源树。每个变更仍独立重读绑定文件、任务、证据、评审与规范；两次独立查询之间修改报告或任务立即可见。`ReadScope(per_change_fallback=True)` 是仅供验证的旧扫描次数回退路径，结果一致。诊断 `compute_calls` 随 `bind_change` 计数。
+- **PR-03 门禁前后独立核验**：`_prove_locked` 开始时记录选定的 gates 及绑定清单/门禁文件初始版本；每个 `_prove_one` 在门禁开始前与报告校验后分别通过 `_strict_change_state` 独立重读 manifest、gates 并重新计算指纹，不再把同一个 manifest 对象传给两次计算。门禁期间修改源码、track、baseline、规格或 gates 均记失败并写失败证据；`after` 核验在 finally 路径执行；报告删除失败直接报错；配置漂移后不执行剩余门禁。`record_review` 同样走严格重读入口。成功路径的 `prove(G)` 为 `2G` 次计算，`archive(G)` 为 `2G+2` 次（初始评估 + 全量重跑 + 最终评估）。
 - 未实现（留给后续 PR）：fast/strict、SQLite 索引、watcher、流式输出、argv/env、gates schema 3 迁移、归档事务日志等；100 倍目标仍未达成。
 
 ## [0.4.0] — 2026-12-26（迭代三：修复复评阻断与发布收口）

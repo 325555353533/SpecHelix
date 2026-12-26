@@ -1,0 +1,210 @@
+"""PR-03: every gate has independent before/after strict reads."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from conftest import cdir, populate_single, set_tasks, wrapped_gate_command
+
+from spechelix.errors import HelixError
+from spechelix.fingerprint import fingerprint_diagnostics
+from spechelix.service import SpecHelix
+
+
+def _five_gate_light_change(svc: SpecHelix, change_id: str) -> None:
+    svc.new_change(change_id, "Independent recheck", track="light", capabilities=["auth"], author="Alice")
+    populate_single(
+        svc,
+        change_id,
+        track="light",
+        capability="auth",
+        req_id="FR-001",
+        script="check.py",
+        script_code="print('gate green')\n",
+        gate_id="g1",
+    )
+    gates_path = cdir(svc.root, change_id) / "gates.json"
+    document = json.loads(gates_path.read_text(encoding="utf-8"))
+    base = document["gates"][0]
+    gates = []
+    for number in range(1, 6):
+        gate_id = f"g{number}"
+        gates.append(
+            {
+                **base,
+                "id": gate_id,
+                "command": wrapped_gate_command(svc.root, "check.py", change_id, gate_id),
+                "report": {
+                    "format": "spechelix-json",
+                    "path": f"evidence/reports/{gate_id}.json",
+                },
+            }
+        )
+    document["gates"] = gates
+    gates_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    set_tasks(svc, change_id, ("T001",))
+
+
+def _run_prove(svc: SpecHelix, change_id: str) -> tuple[dict, int]:
+    with fingerprint_diagnostics() as diag:
+        result = svc.prove(change_id)
+    return result, diag.compute_calls
+
+
+def test_prove_strictly_rechecks_before_and_after_each_of_five_gates(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "strict-five"
+    _five_gate_light_change(svc, change_id)
+    original = svc._strict_change_state
+    states = []
+
+    def spy(cdir_path: Path):
+        state = original(cdir_path)
+        states.append(state)
+        return state
+
+    monkeypatch.setattr(svc, "_strict_change_state", spy)
+    result, compute_calls = _run_prove(svc, change_id)
+    assert result["passed"] is True
+    assert [item["gate"] for item in result["results"]] == ["g1", "g2", "g3", "g4", "g5"]
+    assert compute_calls == 10, "five gates => five before + five after fingerprint reads"
+    assert len(states) == 10 and len({id(state) for state in states}) == 10
+    for index in range(0, 10, 2):
+        before, after = states[index], states[index + 1]
+        assert before.fingerprint.digest == after.fingerprint.digest
+        assert before.manifest == after.manifest
+
+
+def _mutation_script(change_id: str, kind: str) -> str:
+    return "\n".join(
+        [
+            "from pathlib import Path",
+            "import json",
+            "root = Path('.').resolve()",
+            f"cdir = root / '.spechelix' / 'changes' / {change_id!r}",
+            f"kind = {kind!r}",
+            "if kind == 'source':",
+            "    (root / 'app.py').write_text('changed during the gate\\n', encoding='utf-8')",
+            "elif kind == 'track':",
+            "    p = cdir / 'change.json'",
+            "    d = json.loads(p.read_text(encoding='utf-8'))",
+            "    d['track'] = 'standard'",
+            "    p.write_text(json.dumps(d), encoding='utf-8')",
+            "elif kind == 'baseline':",
+            "    p = cdir / 'change.json'",
+            "    d = json.loads(p.read_text(encoding='utf-8'))",
+            "    d['baseline']['auth'] = '0' * 64",
+            "    p.write_text(json.dumps(d), encoding='utf-8')",
+            "elif kind == 'spec':",
+            "    p = cdir / 'specs' / 'auth' / 'spec.md'",
+            "    p.write_text(p.read_text(encoding='utf-8') + '\\nChanged during gate.\\n', encoding='utf-8')",
+            "elif kind == 'gate':",
+            "    p = cdir / 'gates.json'",
+            "    d = json.loads(p.read_text(encoding='utf-8'))",
+            "    d['gates'][0]['command'] += ' --changed-during-gate'",
+            "    p.write_text(json.dumps(d), encoding='utf-8')",
+            "print('gate script finished')",
+            "",
+        ]
+    )
+
+
+@pytest.mark.parametrize("kind", ["source", "track", "baseline", "spec", "gate"])
+def test_prove_detects_mid_gate_source_or_config_change(svc: SpecHelix, kind: str) -> None:
+    change_id = "strict-mutate"
+    svc.new_change(change_id, "Mutates during gate", track="light", capabilities=["auth"], author="Alice")
+    populate_single(
+        svc,
+        change_id,
+        track="light",
+        capability="auth",
+        req_id="FR-001",
+        script="mutate.py",
+        script_code=_mutation_script(change_id, kind),
+        gate_id="g1",
+    )
+    set_tasks(svc, change_id, ("T001",))
+    result, compute_calls = _run_prove(svc, change_id)
+
+    assert compute_calls == 2
+    assert result["passed"] is False
+    item = result["results"][0]
+    assert item["passed"] is False
+    assert item["fingerprint_changed"] is True
+    record = json.loads((svc.root / item["evidence_path"]).read_text(encoding="utf-8"))
+    assert record["passed"] is False
+    assert record["fingerprint_changed"] is True
+    assert record["fingerprint_after"] != record["fingerprint"]
+    # The v0.4 evidence key set stays append-only-compatible: config/plan
+    # drift is surfaced via fingerprint_changed, not a new key.
+    assert "config_changed" not in record
+
+
+def test_prove_stops_after_between_gate_config_drift(svc: SpecHelix) -> None:
+    change_id = "strict-between"
+    svc.new_change(change_id, "Drift between gates", track="light", capabilities=["auth"], author="Alice")
+    populate_single(
+        svc,
+        change_id,
+        track="light",
+        capability="auth",
+        req_id="FR-001",
+        script="mutate_track.py",
+        script_code=_mutation_script(change_id, "track"),
+        gate_id="g1",
+    )
+    (svc.root / "second_gate.py").write_text(
+        "from pathlib import Path\nPath('second-gate-ran.txt').write_text('ran', encoding='utf-8')\nprint('ok')\n",
+        encoding="utf-8",
+    )
+    gates_path = cdir(svc.root, change_id) / "gates.json"
+    document = json.loads(gates_path.read_text(encoding="utf-8"))
+    second = dict(document["gates"][0])
+    second["id"] = "g2"
+    second["command"] = wrapped_gate_command(svc.root, "second_gate.py", change_id, "g2")
+    second["report"] = {"format": "spechelix-json", "path": "evidence/reports/g2.json"}
+    document["gates"].append(second)
+    gates_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    set_tasks(svc, change_id, ("T001",))
+
+    result, compute_calls = _run_prove(svc, change_id)
+    assert result["passed"] is False
+    assert len(result["results"]) == 1
+    assert compute_calls == 2
+    assert not (svc.root / "second-gate-ran.txt").exists(), "the stale plan must not run remaining gates"
+
+
+def test_archive_has_full_two_g_plus_two_verification_events(svc: SpecHelix) -> None:
+    change_id = "strict-archive"
+    _five_gate_light_change(svc, change_id)
+    proven, prove_calls = _run_prove(svc, change_id)
+    assert proven["passed"] is True and prove_calls == 10
+
+    assert svc.check(change_id)[0].can_archive
+    with fingerprint_diagnostics() as diag:
+        result = svc.archive(change_id)
+
+    assert result["reverified"] is True
+    assert diag.compute_calls == 12, "archive = initial evaluation + 2*5 gate reads + final evaluation"
+    assert len(result["reverification"]) == 5
+    assert result["reverification"] == result["manifest"]["archive_reverification"]["results"]
+
+
+def test_record_review_reports_inconsistent_gates_as_strict_error(svc: SpecHelix) -> None:
+    change_id = "strict-review"
+    svc.new_change(change_id, "Strict review", track="standard", capabilities=["auth"], author="Alice")
+    populate_single(svc, change_id, track="standard", capability="auth", req_id="FR-001")
+    gates_path = cdir(svc.root, change_id) / "gates.json"
+    gates_path.write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(HelixError, match=r"Cannot parse gates\.json"):
+        svc.record_review(
+            change_id,
+            reviewer="Bob Reviewer",
+            mode="independent",
+            verdict="pass",
+            notes="Checked the implementation and residual risks.",
+        )

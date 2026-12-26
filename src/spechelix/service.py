@@ -29,7 +29,7 @@ from .findings import (
     normalize_new_findings,
     normalize_resolves,
 )
-from .fingerprint import POLICY_VERSION, compute_fingerprint, record_diagnostic_timing
+from .fingerprint import POLICY_VERSION, Fingerprint, compute_fingerprint, record_diagnostic_timing
 from .models import (
     REVIEW_MODES,
     VERDICTS,
@@ -117,6 +117,34 @@ _ARCHIVE_REQUIRED_FIELDS = frozenset(
     }
 )
 _ARCHIVE_LEGACY_FIELDS = _ARCHIVE_REQUIRED_FIELDS - {"archive_reverification"}
+
+
+@dataclass(frozen=True, slots=True)
+class _StrictChangeState:
+    """One fresh strict read of the manifest, gates document and fingerprint."""
+
+    manifest: ChangeManifest
+    gates: tuple[Gate, ...]
+    gates_sha256: str
+    fingerprint: Fingerprint
+
+
+@dataclass(frozen=True, slots=True)
+class _GatePlan:
+    """The selected gates and binding inputs captured when prove/archive starts."""
+
+    change_id: str
+    manifest: ChangeManifest
+    gates: tuple[Gate, ...]
+    gates_sha256: str
+    selected: tuple[Gate, ...]
+
+    def matches(self, state: _StrictChangeState) -> bool:
+        return (
+            state.manifest == self.manifest
+            and state.gates == self.gates
+            and state.gates_sha256 == self.gates_sha256
+        )
 
 
 class SpecHelix:
@@ -541,7 +569,12 @@ class SpecHelix:
             if len(clean_notes) > 12000:
                 raise HelixError("Review notes are too long (limit 12000 characters).")
 
-            fp = compute_fingerprint(self.ws.root, cdir, manifest)
+            strict_state = self._strict_change_state(cdir)
+            if strict_state.manifest != manifest:
+                raise HelixError(
+                    "Change inputs changed while recording a review; retry the operation."
+                )
+            fp = strict_state.fingerprint
             now = datetime.now(UTC)
             recorded_at = now.isoformat(timespec="microseconds").replace("+00:00", "Z")
             stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
@@ -881,6 +914,44 @@ class SpecHelix:
         with self._change_lock(change_id, "prove"):
             return self._prove_locked(cdir, gate_ids=gate_ids, timeout=timeout, purpose="prove")
 
+    def _strict_change_state(self, cdir: Path) -> _StrictChangeState:
+        """Fresh strict read of the manifest, gates and fingerprint inputs.
+
+        Write paths (review, prove, archive) never use a PR-02 read scope or
+        reuse a previously parsed manifest/gate object. If a small binding
+        document changes while the source tree is being fingerprinted, fail
+        instead of returning a mixed view.
+        """
+
+        manifest = self.ws.read_manifest(cdir)
+        gates_path = cdir / "gates.json"
+        try:
+            gates_bytes = gates_path.read_bytes()
+            raw_gates = json.loads(gates_bytes.decode("utf-8"))
+        except OSError as exc:
+            raise HelixError(f"Cannot read gates.json: {exc}") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HelixError(f"Cannot parse gates.json: {exc}") from exc
+        gates, gate_problems = parse_gates_document(raw_gates)
+        if gate_problems:
+            raise HelixError("Fix gates.json before running proof:\n- " + "\n- ".join(gate_problems))
+        matches_sha = _sha256_bytes(gates_bytes)
+        fingerprint = compute_fingerprint(self.ws.root, cdir, manifest)
+        # The small binding documents must not change while the source is read.
+        try:
+            manifest_after = self.ws.read_manifest(cdir)
+            gates_bytes_after = gates_path.read_bytes()
+        except (OSError, HelixError) as exc:
+            raise HelixError(f"Cannot confirm change inputs after fingerprinting: {exc}") from exc
+        if manifest_after != manifest or gates_bytes_after != gates_bytes:
+            raise HelixError("Change inputs changed while fingerprinting; retry the operation.")
+        return _StrictChangeState(
+            manifest=manifest,
+            gates=tuple(gates),
+            gates_sha256=matches_sha,
+            fingerprint=fingerprint,
+        )
+
     def _prove_locked(
         self,
         cdir: Path,
@@ -896,9 +967,11 @@ class SpecHelix:
         if not gates_path.is_file():
             raise HelixError("gates.json is missing. Configure at least one real verification gate.")
         try:
-            raw_gates = json.loads(gates_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+            gates_bytes = gates_path.read_bytes()
+            raw_gates = json.loads(gates_bytes.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise HelixError(f"Cannot parse gates.json: {exc}") from exc
+        gates_sha256 = _sha256_bytes(gates_bytes)
         gates, gate_problems = parse_gates_document(raw_gates)
         if gate_problems:
             raise HelixError("Fix gates.json before running proof:\n- " + "\n- ".join(gate_problems))
@@ -940,10 +1013,21 @@ class SpecHelix:
         if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 3600):
             raise HelixError("--timeout must be an integer between 1 and 3600 seconds.")
 
+        plan = _GatePlan(
+            change_id=manifest.id,
+            manifest=manifest,
+            gates=tuple(gates),
+            gates_sha256=gates_sha256,
+            selected=tuple(selected),
+        )
         results: list[dict[str, Any]] = []
         for gate in selected:
             effective_timeout = timeout if timeout is not None else gate.timeout
-            results.append(self._prove_one(cdir, manifest, gate, effective_timeout, purpose=purpose))
+            result = self._prove_one(cdir, plan, gate, effective_timeout, purpose=purpose)
+            stop_remaining = bool(result.pop("_stop_remaining", False))
+            results.append(result)
+            if stop_remaining:
+                break
         return {
             "change": manifest.id,
             "passed": all(item["passed"] for item in results),
@@ -954,13 +1038,19 @@ class SpecHelix:
     def _prove_one(
         self,
         cdir: Path,
-        manifest: ChangeManifest,
+        plan: _GatePlan,
         gate: Gate,
         timeout: int,
         *,
         purpose: str = "prove",
     ) -> dict[str, Any]:
-        before = compute_fingerprint(self.ws.root, cdir, manifest)
+        before_state = self._strict_change_state(cdir)
+        if not plan.matches(before_state):
+            raise HelixError(
+                f"Gate plan changed before gate '{gate.id}' started; refusing to reuse stale configuration."
+            )
+        before = before_state.fingerprint
+        manifest = before_state.manifest
         cdir_resolved = cdir.resolve()
         report_path = (cdir / gate.report_path).resolve()
         try:
@@ -971,40 +1061,80 @@ class SpecHelix:
             ) from exc
         report_path.parent.mkdir(parents=True, exist_ok=True)
         # Remove any previous report so a gate cannot pass on a stale artifact.
-        with suppress(OSError):
+        try:
             report_path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise HelixError(
+                f"Could not remove the previous report for gate '{gate.id}': {exc}"
+            ) from exc
+
         now = datetime.now(UTC)
         started_at = now.isoformat(timespec="microseconds").replace("+00:00", "Z")
         stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
         started_monotonic = time.monotonic()
         timed_out_message = ""
-        outcome = _run_gate_command(gate.command, self.ws.root, timeout)
-        timed_out = outcome.timed_out
-        stdout_bytes = outcome.stdout
-        stderr_bytes = outcome.stderr
-        returncode = outcome.returncode
-        if outcome.launch_error:
-            stderr_bytes = (
-                stderr_bytes
-                + f"\nCould not start gate command: {outcome.launch_error}".encode()
-            ).strip()
-        if timed_out:
-            timed_out_message = f"Timed out after {timeout} seconds."
-            stderr_bytes = (stderr_bytes + b"\n" + timed_out_message.encode("utf-8")).strip()
-        duration_ms = int((time.monotonic() - started_monotonic) * 1000)
+        timed_out = False
+        stdout_bytes = b""
+        stderr_bytes = b""
+        returncode: int | None = None
+        counts: Any = None
+        result_error: str | None = None
+        result_ok = False
+        report_sha: str | None = None
+        unexpected: str | None = None
+        duration_ms = 0
+        outcome: _CommandOutcome | None = None
+        after_state: _StrictChangeState | None = None
+        after_error: str | None = None
 
-        counts, result_error = validate_report_file(report_path, gate.report_format)
-        result_ok, result_error = green_result(counts, result_error)
-        report_sha = _sha256_bytes(report_path.read_bytes()) if report_path.is_file() else None
+        try:
+            outcome = _run_gate_command(gate.command, self.ws.root, timeout)
+            timed_out = outcome.timed_out
+            stdout_bytes = outcome.stdout
+            stderr_bytes = outcome.stderr
+            returncode = outcome.returncode
+            if outcome.launch_error:
+                stderr_bytes = (
+                    stderr_bytes
+                    + f"\nCould not start gate command: {outcome.launch_error}".encode()
+                ).strip()
+            if timed_out:
+                timed_out_message = f"Timed out after {timeout} seconds."
+                stderr_bytes = (stderr_bytes + b"\n" + timed_out_message.encode("utf-8")).strip()
+            duration_ms = int((time.monotonic() - started_monotonic) * 1000)
 
-        after = compute_fingerprint(self.ws.root, cdir, manifest)
-        fingerprint_changed = before.digest != after.digest
+            counts, result_error = validate_report_file(report_path, gate.report_format)
+            result_ok, result_error = green_result(counts, result_error)
+            report_sha = _sha256_bytes(report_path.read_bytes()) if report_path.is_file() else None
+        except Exception as exc:
+            # A launch/report-validation error is a failed gate, not a reason to
+            # skip the mandatory after-state verification.
+            unexpected = f"gate execution raised: {exc}"
+            if result_error is None:
+                result_error = unexpected
+            result_ok = False
+        finally:
+            try:
+                after_state = self._strict_change_state(cdir)
+            except Exception as exc:
+                after_error = str(exc)
+
+        after_fp = after_state.fingerprint if after_state is not None else None
+        fingerprint_changed = after_fp is None or before.digest != after_fp.digest
+        config_changed = after_state is None or not plan.matches(after_state)
+        # Keep the v0.4 evidence key set stable: config/plan drift is reported
+        # through the existing fingerprint_changed flag, not a new field.
+        input_state_changed = fingerprint_changed or config_changed
         passed = (
             returncode == 0
             and not timed_out
-            and not fingerprint_changed
+            and not input_state_changed
+            and outcome is not None
             and outcome.launch_error is None
             and result_ok
+            and unexpected is None
         )
 
         stdout_text = stdout_bytes.decode("utf-8", errors="replace")
@@ -1036,8 +1166,8 @@ class SpecHelix:
                 "sha256": report_sha,
             },
             "fingerprint": before.digest,
-            "fingerprint_after": after.digest,
-            "fingerprint_changed": fingerprint_changed,
+            "fingerprint_after": after_fp.digest if after_fp is not None else None,
+            "fingerprint_changed": input_state_changed,
             "track": manifest.track,
             "policy_version": POLICY_VERSION,
             "code_digest": before.code_digest,
@@ -1059,9 +1189,13 @@ class SpecHelix:
         detail = "passed"
         if timed_out:
             detail = timed_out_message
-        elif fingerprint_changed:
-            detail = "workspace changed while the gate ran; evidence is invalid"
-        elif outcome.launch_error:
+        elif unexpected is not None:
+            detail = unexpected
+        elif input_state_changed:
+            detail = after_error or "workspace changed while the gate ran; evidence is invalid"
+        elif config_changed:
+            detail = "gate inputs or configuration changed while the gate ran; evidence is invalid"
+        elif outcome is not None and outcome.launch_error:
             detail = f"could not start gate command: {outcome.launch_error}"
         elif returncode != 0:
             detail = f"exit code {returncode}"
@@ -1073,7 +1207,7 @@ class SpecHelix:
             "passed": passed,
             "exit_code": returncode,
             "timed_out": timed_out,
-            "fingerprint_changed": fingerprint_changed,
+            "fingerprint_changed": input_state_changed,
             "fingerprint": before.digest,
             "duration_ms": duration_ms,
             "recorded_at": started_at,
@@ -1084,6 +1218,7 @@ class SpecHelix:
             "result_error": result_error,
             "report_path": (cdir / gate.report_path).relative_to(self.ws.root).as_posix(),
             "report_sha256": report_sha,
+            "_stop_remaining": input_state_changed,
         }
 
     # ------------------------------------------------------------------ archive
