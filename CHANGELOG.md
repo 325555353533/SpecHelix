@@ -2,7 +2,7 @@
 
 本项目遵循语义化版本；日期为 Asia/Shanghai。早期迭代记录按“基线 → 迭代一 → 迭代二 → 迭代三”保留，不删除历史缺口。
 
-## [Unreleased] — v0.5.0（PR-01 Golden Digest 契约与诊断；PR-02 共享源树快照；PR-03 门禁前后独立核验）
+## [Unreleased] — v0.5.0（PR-01 Golden Digest 契约与诊断；PR-02 共享源树快照；PR-03 门禁前后独立核验；PR-04 可丢弃 SQLite 源索引影子模式）
 
 > 进行中的 v0.5.0 第一项；版本号保持 0.4.0，不是发布。旧摘要语义与默认路径输出均未改变。
 
@@ -12,7 +12,8 @@
 - **PR-02 共享源树快照**：`fingerprint.py` 拆出 `collect_source()` 与 `bind_change()`（原 `compute_fingerprint` 委托两者），同次采集只做一次 Git 顶层探测；新增 `snapshot.py` 的惰性 `ReadScope`，`SpecHelix.check()`（以及 `status`、`next`、`trace` 的入口）一次查询只采集一次源树。每个变更仍独立重读绑定文件、任务、证据、评审与规范；两次独立查询之间修改报告或任务立即可见。`ReadScope(per_change_fallback=True)` 是仅供验证的旧扫描次数回退路径，结果一致。诊断 `compute_calls` 随 `bind_change` 计数。
 - **PR-03 门禁前后独立核验**：`_prove_locked` 开始时记录选定的 gates 及绑定清单/门禁文件初始版本；每个 `_prove_one` 在门禁开始前与报告校验后分别通过 `_strict_change_state` 独立重读 manifest、gates 并重新计算指纹，不再把同一个 manifest 对象传给两次计算。门禁期间修改源码、track、baseline、规格或 gates 均记失败并写失败证据；`after` 核验在 finally 路径执行；报告删除失败直接报错；配置漂移后不执行剩余门禁。`record_review` 同样走严格重读入口。成功路径的 `prove(G)` 为 `2G` 次计算，`archive(G)` 为 `2G+2` 次（初始评估 + 全量重跑 + 最终评估）。
 - **PR-03 独立复核修复**：跨门禁完整指纹漂移（源码/绑定在上一门禁 after 后、下一门禁 before 前变化）会拒绝启动下一门禁；归档终评必须逐个使用本次重跑产生的新证据，且逐出 artifact 缺项即阻断；报告只读取一次字节并同时用于验证与 SHA-256，验证后改变或消失即失败。`ReadScope` 为单次 `check` 所有并与工作区绑定；共享采集遇文件消失重试一次并报告原因；默认关闭诊断时不读计时器，文档示例计数更新为 top_level_probe 1 / 总 Git 5。
-- 未实现（留给后续 PR）：fast/strict、SQLite 索引、watcher、流式输出、argv/env、gates schema 3 迁移、归档事务日志等；100 倍目标仍未达成。
+- **PR-04 可丢弃 SQLite 源索引（影子模式）**：新增 `workspace_identity.py`（规范化根 + 文件系统身份 + Git 工作树身份）与 `source_index.py`（用户缓存外置、WAL、短写事务、epoch 乐观并发、文件行/工作区状态两表、批读批写）。`run_shadow()` 只做严格快照与索引候选的逐次比对，不把索引用于任何证据、评审或归档判断；`safe_cache_dir()` 无法安全定位时禁用持久层并回退严格读取。PR-04 仍重新读取所有当前文件内容，不使用 `size+mtime+file_id` 授权旧摘要；新进程预热索引的首次实测（1000 文件）未带来收益，已原样记录。详见 `PR-04-report.md`。
+- 未实现（留给后续 PR）：fast/strict、watcher、流式输出、argv/env、gates schema 3 迁移、归档事务日志等；100 倍目标仍未达成。
 
 ## [0.4.0] — 2026-12-26（迭代三：修复复评阻断与发布收口）
 

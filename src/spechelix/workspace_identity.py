@@ -1,0 +1,125 @@
+"""Stable workspace identity and user-cache path selection for the source index.
+
+The identity is deliberately derived from the canonical root, its filesystem
+identity and the containing Git worktree.  The user cache lives outside the
+source tree; when that cannot be established safely the persistent index is
+disabled and callers fall back to the strict full read.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+CACHE_ENV = "SPECHELIX_CACHE_DIR"
+CACHE_DIRNAME = "spechelix"
+INDEX_DIRNAME = "source-index"
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceIdentity:
+    workspace_id: str
+    canonical_root: str
+    filesystem_identity: str
+    git_root: str | None
+
+
+def _normal_path(path: Path) -> str:
+    return os.path.normcase(str(path))
+
+
+def _find_git_root(canonical: Path) -> Path | None:
+    for candidate in (canonical, *canonical.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return None
+
+
+def _filesystem_identity(st: os.stat_result) -> str:
+    return f"{getattr(st, 'st_dev', 0)}:{getattr(st, 'st_ino', 0)}"
+
+
+def compute_workspace_identity(root: Path | str) -> WorkspaceIdentity:
+    """Return the stable identity for *root* without touching the source tree."""
+
+    canonical = Path(os.path.realpath(os.fspath(root)))
+    st = os.stat(canonical)
+    fs_identity = _filesystem_identity(st)
+    git_root = _find_git_root(canonical)
+    return WorkspaceIdentity(
+        workspace_id=_workspace_digest(canonical, fs_identity, git_root),
+        canonical_root=str(canonical),
+        filesystem_identity=fs_identity,
+        git_root=str(git_root) if git_root is not None else None,
+    )
+
+
+def _workspace_digest(
+    canonical: Path, filesystem_identity: str, git_root: Path | None
+) -> str:
+    material = json.dumps(
+        {
+            "canonical_root": _normal_path(canonical),
+            "filesystem_identity": filesystem_identity,
+            "git_root": _normal_path(git_root) if git_root is not None else None,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("ascii")
+    return hashlib.sha256(material).hexdigest()
+
+
+def user_cache_dir() -> Path | None:
+    """Best-effort per-user cache base for SpecHelix; None if undeterminable."""
+
+    override = os.environ.get(CACHE_ENV, "").strip()
+    if override:
+        return Path(override)
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+        if not base:
+            return None
+        return Path(base) / CACHE_DIRNAME
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    if xdg:
+        return Path(xdg) / CACHE_DIRNAME
+    home = Path.home()
+    return home / ".cache" / CACHE_DIRNAME
+
+
+def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> Path | None:
+    """Return a cache directory guaranteed to be outside the source tree.
+
+    An explicit cache override is validated the same way as the default cache;
+    a caller cannot accidentally put index files inside the workspace.
+    """
+
+    chosen = Path(cache_dir) if cache_dir is not None else user_cache_dir()
+    if chosen is None:
+        return None
+    try:
+        resolved = chosen.resolve()
+        root_resolved = Path(root).resolve()
+    except OSError:
+        return None
+    if resolved == root_resolved or resolved.is_relative_to(root_resolved):
+        return None
+    return resolved
+
+
+def index_database_path(
+    identity: WorkspaceIdentity,
+    *,
+    root: Path | str,
+    cache_dir: Path | str | None = None,
+) -> Path | None:
+    """Return the per-workspace SQLite path, or None when caching is unsafe."""
+
+    base = safe_cache_dir(root, cache_dir=cache_dir)
+    if base is None:
+        return None
+    return base / INDEX_DIRNAME / f"{identity.workspace_id}.sqlite3"
