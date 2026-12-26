@@ -186,6 +186,8 @@ def test_validate_track_history_accepts_monotonic_and_rejects_corrupt_histories(
         ({"event": "retracked", "from": "light", "to": "standard", "reason": "no timestamp"}, "requires a non-empty 'at'"),
         ({"event": "retracked", "from": "light", "to": "standard", "at": "2026-12-26T00:00:00Z"}, "requires a non-empty 'reason'"),
         ({"event": "retracked", "from": "light", "to": "standard", "at": "2026-12-26T00:00:00Z", "reason": "x", "by": "  "}, "'by' must be"),
+        ({"event": "retracked", "from": "light", "to": "standard", "at": "not-a-time", "reason": "x"}, "must be a valid ISO-8601 timestamp"),
+        ({"event": "retracked", "from": "light", "to": "standard", "at": "x", "reason": "x"}, "must be a valid ISO-8601 timestamp"),
     ):
         _, problems = validate_track_history([{"event": "created", "track": "light"}, retracked_event])
         assert any(needle in issue for issue in problems), (retracked_event, needle, problems)

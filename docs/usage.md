@@ -129,7 +129,7 @@ The system MUST reject session tokens after their expiry time.
 不确定时选更高轨道；**不要为了让门禁通过而降档**。v0.3 的轨道规则：
 
 - **Light 契约地板（v0.4 收紧）**：`light` **只允许 ADDED 新需求**。不得 MODIFY 或 REMOVE 任何既有需求；即使标题/陈述看似只是“措辞”或 AC 逐字不变，也可能反转规范语义（例如 `MUST reject` → `MUST accept`），所以一律报 `track-too-low` 并阻断归档，必须先 `retrack` 到 standard/deep 并独立评审。项目可在 `.spechelix/config.json` 的 `sensitive_capabilities`（默认 `[]`）声明敏感能力；命中该列表的变更不得使用 light（`new`/`check` 会报 `track-too-low`）。
-- **只升不降**：有效轨道由 manifest `history` 的 `created` 与 `retracked` 事件推导；`retracked` 必须带非空 `at` 时间戳、`reason` 与（新记录）`by` 变更作者，缺字段报 `track-history-invalid`。手改 `change.json.track` 降低或未留历史的改动报 `track-history-mismatch`。需要提高强度时运行：
+- **只升不降**：有效轨道由 manifest `history` 的 `created` 与 `retracked` 事件推导；`retracked` 必须带非空 `at`（须为可解析的 ISO-8601 时间戳）、`reason` 与（新记录）`by` 变更作者，缺字段或非法格式报 `track-history-invalid`。手改 `change.json.track` 降低或未留历史的改动报 `track-history-mismatch`。需要提高强度时运行：
   `spechelix retrack <id> --track standard --reason "既有 AC 变化需独立评审"`
   只允许 light→standard、light→deep、standard→deep（可跨级升，不能同档或降档）。升档后按新轨道补齐 design/备选章节等要求；轨道进入指纹，旧证据与评审全部 stale，必须重新 `prove`/评审。没有自动语义风险分类器，初始选轨仍由作者负责；light 新增需求仍需门禁与归档重跑，但不需要独立评审（这是已知边界）。
 

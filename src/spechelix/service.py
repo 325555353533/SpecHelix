@@ -1504,23 +1504,38 @@ class SpecHelix:
                     else ".spechelix/changes/"
                 )
                 legacy_v02_layout = False
-                if declared_policy == POLICY_VERSION and isinstance(reverify_pre, dict):
+                legacy_marker = raw.get("generator_version")
+                if (
+                    declared_policy == POLICY_VERSION
+                    and isinstance(raw.get("change_id"), str)
+                    and isinstance(legacy_marker, str)
+                    and re.fullmatch(r"0\.2\.\d+", legacy_marker.strip()) is not None
+                    and isinstance(reverify_pre, dict)
+                ):
                     pre_results = reverify_pre.get("results")
-                    if isinstance(pre_results, list):
+                    if isinstance(pre_results, list) and pre_results:
+                        all_legacy_paths = True
                         for pre_item in pre_results:
                             pre_path = (
                                 pre_item.get("evidence_path") if isinstance(pre_item, dict) else None
                             )
-                            if isinstance(pre_path, str) and pre_path.startswith(legacy_prefix):
-                                legacy_v02_layout = True
+                            if not isinstance(pre_path, str) or not pre_path.startswith(legacy_prefix):
+                                all_legacy_paths = False
                                 break
+                        if all_legacy_paths:
+                            legacy_v02_layout = True
                 required_fields = (
                     _ARCHIVE_LEGACY_FIELDS if declared_policy == 1 else _ARCHIVE_REQUIRED_FIELDS
                 )
-                # v0.2 policy-2 archives wrote generator_version and stored
-                # root-relative re-verification evidence paths. Both are
-                # tolerated only for that legacy layout; current archives keep
-                # archive-relative paths and never carry generator_version.
+                # v0.2 policy-2 archives wrote generator_version "0.2.x" and
+                # stored ALL re-verification evidence paths root-relative.
+                # Both old-version traits must hold together; a current archive
+                # with only a rewritten path, only a generator_version field,
+                # or an arbitrary/non-0.2 generator marker is not legacy.
+                # (A full-weight rewrite that forges every old trait is
+                # indistinguishable from a real unsigned v0.2 archive; that is
+                # the disclosed local-integrity boundary, not a guaranteed
+                # rejection.)
                 allowed_fields = required_fields | ({"generator_version"} if legacy_v02_layout else set())
                 unknown_fields = sorted(set(raw) - allowed_fields)
                 missing_fields = sorted(required_fields - set(raw))

@@ -6,10 +6,10 @@
 
 ### Fixed（来自迭代二 red-team 复评）
 
-- **B5（阻断 / G5）：恢复真实 v0.2 policy-2 归档兼容。** v0.2 manifest 含信息性 `generator_version` 且重验 `evidence_path` 为根相对（`.spechelix/changes/<id>/...`）。`doctor` 现识别该 legacy v0.2 布局：仅对此布局容忍 `generator_version`（发 warning，不宣称已独立验证）并归一化为归档内相对路径后对账 artifacts/evidence；新格式仍必须归档内相对路径且禁止 `generator_version`。新增由真实 v0.2.0 CLI 生成并提交的 fixture `tests/fixtures/v02_archive/` 回归；旧 v0.1 LedgerLite 归档仍通过。更正 v0.3 不实/遗漏的 v0.2 归档兼容声明。
+- **B5（阻断 / G5）：恢复真实 v0.2 policy-2 归档兼容。** v0.2 manifest 含信息性 `generator_version: "0.2.x"` 且所有重验 `evidence_path` 为根相对（`.spechelix/changes/<id>/...`）。`doctor` 仅当 **旧版特征同时成立**（`generator_version` 为 `0.2.<digits>` 且全部 reverify 路径为根相对）才进入 legacy v0.2 模式：对该信息字段发 warning（不宣称已独立验证）并归一化为归档内相对路径后对账 artifacts/evidence。因此只加 `generator_version`、只把路径改根相对、加任意非 `0.2.x` generator 与根相对、或 `0.2.x` 但路径仍为归档内相对，都**不**进入 legacy 并被拒（I10 修复）；v0.4 新归档本身仍只写归档内相对路径、不写 `generator_version`。**残余边界（如实披露）**：无签名 manifest 无法与“拥有全权重写、同时伪造 `generator_version:0.2.x` 且全部根相对路径的完整旧版形状”区分；该重标记属于已披露的本地完整性/全权伪造威胁模型，不再宣称“新格式在任何改写下必定拒绝”。新增由真实 v0.2.0 CLI 生成并提交的 fixture `tests/fixtures/v02_archive/` 回归；旧 v0.1 LedgerLite 归档仍通过。
 - **I5b：堵住隐藏 JUnit testcase。** `<properties>` 只许 `<property>`（且 property 无子元素）；`system-out/system-err` 只许文本；`<testcase>` 子元素白名单 `error|failure|skipped|system-out|system-err` 且只许文本，嵌套 testcase/未知容器拒绝；`<testsuites>` 根若声明 `tests/failures/errors/skipped` 汇总必须为非负整数且等于实际总计。新增反例；合法 pytest JUnit/多 suite/命名空间/properties 保持通过。
 - **I8：light 收紧为只能 ADDED。** v0.3 允许“仅改标题/陈述且 AC 逐字不变”的 light MODIFIED，可被 “MUST reject → MUST accept all” 这类语义反转击穿。现 light **只能 ADDED 新需求**；任何 MODIFIED/REMOVED 既有需求（含看似纯文案、AC 不变）报 `track-too-low`，必须 `retrack` standard/deep + 补文档/重证/独立评审。文档/SKILL/AGENTS 同步更正。
-- **I9：retrack 审计字段。** `retracked` 事件必须含非空 `at`、`reason`（可选 `by` 若非空）；新 `retrack` 写 `by=变更作者`；缺失/非法报 `track-history-invalid`。
+- **I9：retrack 审计字段。** `retracked` 事件必须含非空 `at`（**须为可解析的 ISO-8601 时间戳**）、`reason`（可选 `by` 若非空）；新 `retrack` 写 `by=变更作者`；缺失/非法报 `track-history-invalid`。
 - **M4：归档时间与重验证据绑定。** 每个重验 evidence 的 `recorded_at` 不得晚于 `archived_at`，且早于不超过 300 秒；同时改 `archived_at` 与 `reverify.performed_at` 到同日另一时间会被检出。仍明确：有全仓写权限并一致重写全部者超出本地完整性威胁模型。
 
 ### Added / Changed

@@ -14,7 +14,7 @@ from pathlib import Path
 from spechelix import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN_TEST_COUNT = 135
+MAIN_TEST_COUNT = 136
 DOCS_TEST_COUNT = 5
 EXPECTED_TEST_COUNT = MAIN_TEST_COUNT + DOCS_TEST_COUNT
 

@@ -195,7 +195,7 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 | 评审 | 不需要正式评审（仍建议自审） | 1 位非作者 independent pass | independent + adversarial pass（均非作者） |
 | 归档 | 全门禁 + 当前证据 | 同上 + 评审 | 同上 + 两类评审 |
 
-分类仍是人的判断，但 v0.4 增加确定性护栏：有效轨道由 history 的 `created`/`retracked` 事件推导，只允许严格升档；`retracked` 事件须带非空 `at`、`reason`，新记录带 `by`（变更作者）。`spechelix retrack` 是唯一 CLI 升档方式（写 reason、改变指纹并令旧证据/评审 stale）。Light 有契约地板：**只能 ADDED 新需求，不得 MODIFY 或 REMOVE 既有需求**（v0.3 曾允许 AC 不变的陈述修改，v0.4 因“MUST reject → MUST accept”可保持 AC 逐字不变而反转语义，收紧为任何既有需求修改均须升档）；项目可通过 `sensitive_capabilities` 声明硬 floor；ADDED 的初始选轨仍由作者负责。Deep 双模式要求不同评审人键。
+分类仍是人的判断，但 v0.4 增加确定性护栏：有效轨道由 history 的 `created`/`retracked` 事件推导，只允许严格升档；`retracked` 事件须带非空 `at`（须为可解析的 ISO-8601 时间戳）、`reason`，新记录带 `by`（变更作者）。`spechelix retrack` 是唯一 CLI 升档方式（写 reason、改变指纹并令旧证据/评审 stale）。Light 有契约地板：**只能 ADDED 新需求，不得 MODIFY 或 REMOVE 既有需求**（v0.3 曾允许 AC 不变的陈述修改，v0.4 因“MUST reject → MUST accept”可保持 AC 逐字不变而反转语义，收紧为任何既有需求修改均须升档）；项目可通过 `sensitive_capabilities` 声明硬 floor；ADDED 的初始选轨仍由作者负责。Deep 双模式要求不同评审人键。
 
 ## 7. 安全与信任边界
 

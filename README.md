@@ -10,7 +10,7 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 - **Flow（管规格与变更）**：融合 Spec Kit 的宪章/规格/计划/任务生命周期与 OpenSpec 的提案/增量/归档；
 - **Proof（证明做对）**：无 LLM 的确定性内核校验追溯、真实运行验证门、将证据与当前输入指纹绑定，并阻断自评与过期证据。
 
-> 准确边界：这是一套**可运行、可审计、有严格测试与真实评审/迭代证据**的工程基线，不是已被外部认证的“行业第一”。红队按预注册量表给五案设计评分均低于 45 分入围线；A《规格契约流水线》以 44.4 分成为**条件性主线**，不是“正式通过”。首版红队评审未通过（A=65.8，G2/G4 未过）；迭代一关闭 B1/B2/B3 与 I1–I4，但复评仍判未通过（A=67.3，G4 未过：跨变更并发 archive 可丢需求 B4）；迭代二修复 B4/I5/I6/I7/M2 并加入 findings 闭环、light 地板、轨道只升不降与 deep 双评审人，但红队复评仍未通过（A=71.2，数值达 70，**G5 未过**：v0.2 归档兼容回归 B5、隐藏 JUnit testcase I5b、light 语义反转 I8、I9/M4）。迭代三 v0.4.0 修复 B5/I5b/I8/I9/M4，加入 doctor 只读 `compatibility` 与发布收口；**最终独立验收以最新红队报告为准，本文不自行宣布通过**。详见 [ADR-0001](docs/decisions/0001-select-spec-contract-pipeline.md)、[五案独立评分](research/evaluation/SCORES.md)、[首版](research/evaluation/baseline-red-team-review.md)/[迭代一](research/evaluation/iteration1-red-team-review.md)/[迭代二](research/evaluation/iteration2-red-team-review.md) 红队评审与 [最终报告](docs/final-report.md)。
+> 准确边界：这是一套**可运行、可审计、有严格测试与真实评审/迭代证据**的工程基线，不是已被外部认证的“行业第一”。红队按预注册量表给五案设计评分均低于 45 分入围线；A《规格契约流水线》以 44.4 分成为**条件性主线**，不是“正式通过”。首版红队评审未通过（A=65.8，G2/G4 未过）；迭代一关闭 B1/B2/B3 与 I1–I4，但复评仍判未通过（A=67.3，G4 未过：跨变更并发 archive 可丢需求 B4）；迭代二修复 B4/I5/I6/I7/M2 并加入 findings 闭环、light 地板、轨道只升不降与 deep 双评审人，但红队复评仍未通过（A=71.2，数值达 70，**G5 未过**：v0.2 归档兼容回归 B5、隐藏 JUnit testcase I5b、light 语义反转 I8、I9/M4）。迭代三 v0.4.0 修复 B5/I5b/I8/I9/M4，加入 doctor 只读 `compatibility` 与发布收口；**最终复评第一轮仍未通过**（A=74.1，数值线与净升均达标，但 **G5 未过**：新发现 I10——新归档改根相对路径可被误判为 legacy v0.2；另有 M6/M7 次要项）。I10/M6/M7 已在后续提交修复并送 red-team 重评；**最新验收结论以重评报告为准，本文不自行宣布通过**。详见 [ADR-0001](docs/decisions/0001-select-spec-contract-pipeline.md)、[五案独立评分](research/evaluation/SCORES.md)、[首版](research/evaluation/baseline-red-team-review.md)/[迭代一](research/evaluation/iteration1-red-team-review.md)/[迭代二](research/evaluation/iteration2-red-team-review.md)/[最终复评第一轮](research/evaluation/final-red-team-review.md) 与 [最终报告](docs/final-report.md)。
 
 ## 为什么不是把三套命令都装上？
 
@@ -149,7 +149,7 @@ A−B 仅 0.75，远小于不确定度阈值 16.97，**未显著领先**。主�
 | 首版 v0.1.0 | 可运行纵切 | 零依赖内核、三轨、证据指纹、非作者评审、并发基线、回滚、75 项测试；红队评审：A=65.8 但 G2/G4 未过，**未通过** | [首版实测](research/evaluation/baseline-evidence.md) · [红队首版评审](research/evaluation/baseline-red-team-review.md) |
 | 迭代一 v0.2.0 | 让验证与归档可信 | gates schema 2 结构化结果报告（skip/零测试不算过）、归档当前树重跑、基线快照/rebase 重叠保护、单写者锁、timeout 杀进程树、doctor 归档溯源链、自审大小写归一；99 项测试。红队复评：A=67.3，**仍未通过**（B1/B2/B3/I1–I4 关闭；新增 B4 并发 archive、I5 JUnit 宽松、I6/I7 审计缺口） | [头脑风暴](docs/iterations/01-brainstorm.md) · [迭代一结果](docs/iterations/01-result.md) · [红队复评](research/evaluation/iteration1-red-team-review.md) |
 | 迭代二 v0.3.0 | 让评审发现与轨道约束闭环 | 归档全局锁+CAS（B4）、严格 JUnit 结构校验（I5）、证据重解析报告（I7）、doctor 全归档字段审计（I6）、findings 闭环、light 契约地板、轨道只升不降+`retrack`、deep 不同评审人；**123 项测试**。红队复评：A=71.2，**仍未通过**（G5 未过；B4/I5/I6/I7/M2 关闭；新 B5/I5b/I8/I9/M4） | [头脑风暴](docs/iterations/02-brainstorm.md) · [迭代二结果](docs/iterations/02-result.md) · [红队复评](research/evaluation/iteration2-red-team-review.md) |
-| 迭代三 v0.4.0 | 修复复评阻断与发布收口 | 关闭 B5（恢复真实 v0.2 归档兼容，新增真实旧版 fixture）、I5b（JUnit 容器/根汇总严格化）、I8（light 收紧为只能 ADDED）、I9（retrack 审计字段）、M4（归档时间与重验证据绑定）；`doctor.compatibility` 只读体检；发布证据索引/ROADMAP/贡献者/最终报告/文档契约测试；**140 项测试（主套件 135 + 文档契约 5）**（最终覆盖率见下方与 `docs/iterations/03-result.md`） | [头脑风暴](docs/iterations/03-brainstorm.md) · [迭代三结果](docs/iterations/03-result.md) · 最终红队报告待填 |
+| 迭代三 v0.4.0 | 修复复评阻断与发布收口 | 关闭 B5（恢复真实 v0.2 归档兼容，新增真实旧版 fixture）、I5b（JUnit 容器/根汇总严格化）、I8（light 收紧为只能 ADDED）、I9（retrack 审计字段）、M4（归档时间与重验证据绑定）；`doctor.compatibility` 只读体检；发布证据索引/ROADMAP/贡献者/最终报告/文档契约测试；**141 项测试（主套件 136 + 文档契约 5）**。最终复评第一轮：A=74.1，**仍未通过**（G5 未过：I10 legacy 判定可自我声明；M6/M7 次要）；已修复 I10/M6/M7 并送重评 | [头脑风暴](docs/iterations/03-brainstorm.md) · [迭代三结果](docs/iterations/03-result.md) · [最终复评第一轮](research/evaluation/final-red-team-review.md) |
 
 > 每一轮的结果只在其证据范围内有效；未达的里程碑会如实标注。测试全绿、覆盖率、内部自评都不等于“世界级”；外部采用/行业对照尚不存在。
 
@@ -171,7 +171,7 @@ spechelix/
 ## 工程与质量
 
 - **运行时**：Python ≥ 3.11，零第三方依赖；无网络/遥测/自动升级。
-- **当前测试（v0.4.0）**：**140 项 pytest 通过**（主套件 135 项 + 文档契约 5 项，分两个原始日志）；覆盖率 **86.62%**（门槛 85%；`research/evaluation/logs/iteration3-pytest.txt`）；`ruff check src tests` 通过；轮子与 sdist 构建成功，clean venv wheel smoke 通过。原始输出见 [`research/evaluation/logs/`](research/evaluation/logs/) 与 [迭代三结果](docs/iterations/03-result.md)；完整主张→证据见 [release-evidence](docs/release-evidence.md)。
+- **当前测试（v0.4.0）**：**141 项 pytest 通过**（主套件 136 项 + 文档契约 5 项，分两个原始日志）；覆盖率 **86.64%**（门槛 85%；本次日志运行值，不同机器/运行在 86.6%–86.7% 间可小幅波动；`research/evaluation/logs/iteration3-pytest.txt`）；`ruff check src tests` 通过；轮子与 sdist 构建成功，clean venv wheel smoke 通过。原始输出见 [`research/evaluation/logs/`](research/evaluation/logs/) 与 [迭代三结果](docs/iterations/03-result.md)；完整主张→证据见 [release-evidence](docs/release-evidence.md)。
 - **开发工具**（仅 dev extra）：pytest、pytest-cov、ruff、build。
 - **测试面**：规格解析/合并、工件/门禁 schema 2 与严格 JUnit/JSON 报告、三轨生命周期、失败/超时/运行中变更、skip/zero tests、自审大小写变体、评审失效、findings 跨指纹生命周期与 owner 规则、基线快照/重叠 rebase/冲突、light 只能 ADDED 与轨道历史/retrack 审计、deep 双评审人、单写者锁与 40 线程并发冲突、跨变更并发 archive 与全局锁/CAS、归档重跑与回滚、doctor 全字段/能力链/漂移、v0.2 真实旧归档兼容、只读 compatibility、CLI 子进程与进程内路径、发布文档契约。
 - **CI**：GitHub Actions 配置覆盖 Ubuntu/Windows × Python 3.11/3.12/3.13、lint、覆盖率、构建、轮子安装 smoke；**本地未运行远端 Actions**，首次远端运行前不应称跨平台全绿。

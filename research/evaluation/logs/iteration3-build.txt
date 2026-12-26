@@ -1,7 +1,7 @@
-python.exe : * Creating isolated environment: venv+pip...
-所在位置 行:1 字符: 300
-+ ... e -Force }; & 'D:\d盘\spechelix\.venv\Scripts\python.exe' -m build *>  ...
-+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+﻿python.exe : * Creating isolated environment: venv+pip...
+所在位置 行:1 字符: 411
++ ... -Recurse -Force }; & .\.venv\Scripts\python.exe -m build 2>&1 | Out-F ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (* Creating isol...nt: venv+pip...:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
  
@@ -75,6 +75,7 @@ copying tests\test_findings_unit.py -> spechelix-0.4.0\tests
 copying tests\test_integrity_iter2.py -> spechelix-0.4.0\tests
 copying tests\test_iteration1.py -> spechelix-0.4.0\tests
 copying tests\test_iteration2.py -> spechelix-0.4.0\tests
+copying tests\test_iteration3_edges.py -> spechelix-0.4.0\tests
 copying tests\test_proof_and_archive.py -> spechelix-0.4.0\tests
 copying tests\test_reporting.py -> spechelix-0.4.0\tests
 copying tests\test_service.py -> spechelix-0.4.0\tests
@@ -164,7 +165,7 @@ running install_egg_info
 Copying src\spechelix.egg-info to build\bdist.win-amd64\wheel\.\spechelix-0.4.0-py3.12.egg-info
 running install_scripts
 creating build\bdist.win-amd64\wheel\spechelix-0.4.0.dist-info\WHEEL
-creating 'D:\\d��\\spechelix\\.worktrees\\iter3\\dist\\.tmp-ldigdayb\\spechelix-0.4.0-py3-none-any.whl' and adding 'build\\bdist.win-amd64\\wheel' to it
+creating 'D:\\d��\\spechelix\\dist\\.tmp-qwp_ajho\\spechelix-0.4.0-py3-none-any.whl' and adding 'build\\bdist.win-amd64\\wheel' to it
 adding 'spechelix/__init__.py'
 adding 'spechelix/__main__.py'
 adding 'spechelix/artifacts.py'

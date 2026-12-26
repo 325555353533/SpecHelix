@@ -2,7 +2,7 @@
 
 > 版本：v0.4.0（首版 + 三轮迭代完成）。日期：2026-12-26（Asia/Shanghai）。  
 > 一句话：**SpecHelix 是一套零运行时依赖、仓库原生、离线可用的 SDD 控制平面**：把“想清楚（Superpowers 式意图/备选/验收）—管规格与变更（OpenSpec 式 delta/归档）—管完整流程（Spec Kit 式宪章/规格/计划/任务）”统一到 `.spechelix/` 单一权威源，并用确定性的指纹、结构化门禁证据、独立评审/发现闭环与归档审计补上提示词框架缺失的执行层。  
-> 准确边界：**这是可运行、可审计、经过多轮红队攻击并持续修复的工程基线，不是已认证的“世界级/行业第一”**。三轮红队复评中前两轮均判未通过，最终 v0.4.0 的结论以最新独立红队报告为准；外部采用与行业对照仍不存在。
+> 准确边界：**这是可运行、可审计、经过多轮红队攻击并持续修复的工程基线，不是已认证的“世界级/行业第一”**。首版、迭代一、迭代二红队复评均判未通过；v0.4.0 最终复评第一轮仍判未通过（A=74.1，数值线与净升达标，但 G5 未过：新归档可被改写为 legacy v0.2 形状的 I10；M6/M7 次要）。I10/M6/M7 已修复并送重评，**最终结论以重评报告为准**；外部采用与行业对照仍不存在。
 
 ## 1. 用户要什么，我们交付了什么
 
@@ -57,16 +57,16 @@
 | **首版 v0.1.0** | 五案评分→A 条件性主线；首版纵切 | 零依赖内核、三轨、delta、指纹、非作者评审、并发基线、归档回滚、75 测试 | 红队：**未通过**（A=65.8；G2 全 skip/零测试仍过、G4 同变更并发写丢更新；另有 I1–I4 等）。反思：自测全绿≠验收 |
 | **迭代一 v0.2.0** `docs/iterations/01-*` | 30 候选→gates schema 2 报告、归档重跑、基线/rebase、锁、timeout 进程树、doctor、自审归一化；吸收首版红队 | 99 测试、85.00% 覆盖；证据/锁/归档重跑/审计落地 | 红队：**未通过**（A=67.3，+1.5；数值>60 但 G4 未过；旧 B1/B2/B3/I1–I4 关闭；新 B4 跨变更并发 archive 丢需求、I5 JUnit、I6/I7 审计、M2）。反思：只防同变更并发不够，跨变更共享规范需要工作区锁+CAS |
 | **迭代二 v0.3.0** `docs/iterations/02-*` | 4 位队友 20 候选；findings 闭环、light 地板、轨道只升不降、deep 双评审人；红队报告到达后优先修 B4/I5/I6/I7/M2 | 123 测试、85.48%；归档全局锁+CAS、严格 JUnit、evidence 重解析、doctor 全字段、findings、retrack、deep 分离、fresh clone 修复 | 红队：**未通过**（A=71.2，+3.9、+5.4，数值达 70；**G5 未过**；B4/I5 原项/I6/I7/M2 关闭；新 B5 v0.2 归档兼容回归、I5b 隐藏 JUnit testcase、I8 light 语义反转、I9/M4）。反思：兼容与边界攻击不足；AC 不变不能保证语义不变；JUnit 白名单需递归结构；不要过早宣称“旧归档兼容” |
-| **迭代三 v0.4.0** `docs/iterations/03-*` | 4 位队友 12 候选一致主张“只做发布收口+只读兼容体检”，不扩平台；红队报告到达后先修 B5/I5b/I8/I9/M4 | 修复 + `doctor.compatibility` + 发布证据/路线图/贡献者/最终报告/契约测试；本轮最终测试数与覆盖率见 §6 | 迭代三/最终独立复评报告为最终门槛；本文不自行宣布通过。若复评发现新阻断，按报告如实交付/修复 |
+| **迭代三 v0.4.0** `docs/iterations/03-*` | 4 位队友 12 候选一致主张“只做发布收口+只读兼容体检”，不扩平台；红队报告到达后先修 B5/I5b/I8/I9/M4 | 修复 + `doctor.compatibility` + 发布证据/路线图/贡献者/最终报告/契约测试；本轮最终测试数与覆盖率见 §6 | **最终复评第一轮：未通过**（A=74.1，+2.9；G1–G4 通过，G5 未过：I10 legacy v0.2 判定可自我声明；M6 `at` 格式/M7 覆盖率精确值次要）。随后修复 I10（legacy 必须同时具备 `0.2.x` generator 且全部路径根相对；反例测试）、M6（at 须为 ISO-8601）、M7（说明覆盖率运行波动）并送重评；**最终结论以重评报告为准** |
 
 更细的每轮取舍、被拒方案、实现细节与自测日志分别见 `docs/iterations/01-brainstorm.md`、`01-result.md`、`02-brainstorm.md`、`02-result.md`、`03-brainstorm.md`、`03-result.md`；所有红队报告在 `research/evaluation/`。
 
 ## 6. 当前验证与证据
 
-- 自测（主控，本地 Windows 3.12.10）：**140 项测试通过（主套件 135 + 文档契约 5，分两份原始日志）；总覆盖率 86.62%**（门槛 85%）；`ruff check src tests` 通过；`python -m build` 成功；clean venv wheel smoke `SpecHelix 0.4.0` + init/doctor/new；LedgerLite 13 项 unittest OK、doctor `ok:true`（0 active / 4 archived / 1 capability，v0.1 旧归档兼容，v0.2 真正旧归档 fixture 兼容）。
+- 自测（主控，本地 Windows 3.12.10）：**141 项测试通过（主套件 136 + 文档契约 5，分两份原始日志）；总覆盖率 86.64%**（门槛 85%；本次日志运行值，不同运行在 86.6%–86.7% 间小幅波动，独立复评第一轮实测 86.66%–86.70%）；`ruff check src tests` 通过；`python -m build` 成功；clean venv wheel smoke `SpecHelix 0.4.0` + init/doctor/new；LedgerLite 13 项 unittest OK、doctor `ok:true`（0 active / 4 archived / 1 capability，v0.1 旧归档兼容，v0.2 真正旧归档 fixture 兼容）。
 - 原始日志：[`iteration3-pytest.txt`](../research/evaluation/logs/iteration3-pytest.txt)、[`iteration3-docs.txt`](../research/evaluation/logs/iteration3-docs.txt)、`iteration3-ruff.txt`、`iteration3-build.txt`、`iteration3-wheel-smoke.txt`、`iteration3-example.txt`；历史日志 `iteration1-*`、`iteration2-*`、`baseline-*` 保留。
 - 详细“主张→命令/日志/环境”映射见 [release-evidence.md](release-evidence.md)。
-- **独立复评**：首版、迭代一、迭代二报告均判未通过；迭代三/最终结论见 `research/evaluation/` 最新报告。**自测不是独立验收，红队未回前不得写“通过验收”。**
+- **独立复评**：首版、迭代一、迭代二报告与最终复评第一轮（`final-red-team-review.md`）均判未通过；I10/M6/M7 修复后送重评，最终结论见 `research/evaluation/final-red-team-rereview.md`（未回前按未完成验收对待）。**自测不是独立验收，重评未回前不得写“通过验收”。**
 
 ## 7. 团队与协作方式
 
@@ -99,4 +99,4 @@ spechelix doctor --json
 
 ## 10. 结论
 
-SpecHelix 交付了一套**可运行、可复跑、可审计且诚实的 SDD 工程基线**：它把三家上游最有价值的思想落到确定性内核与证据闭环上，并通过三轮“头脑风暴→实现→红队攻击→修复→反思”持续发现并关闭真实漏洞。它尚不是经外部认证的“世界级”产品；是否达到本任务验收门槛，最终由独立红队基于 v0.4.0 证据的复评报告决定。若复评仍有未关闭阻断，本报告与交付将如实保留“未通过”结论与残余清单。
+SpecHelix 交付了一套**可运行、可复跑、可审计且诚实的 SDD 工程基线**：它把三家上游最有价值的思想落到确定性内核与证据闭环上，并通过三轮“头脑风暴→实现→红队攻击→修复→反思”持续发现并关闭真实漏洞。它尚不是经外部认证的“世界级”产品；最终复评第一轮仍判未通过（I10），修复后已送重评，是否达到本任务验收门槛以最新重评报告为准。若重评仍有未关闭阻断，本报告与交付将如实保留“未通过”结论与残余清单。

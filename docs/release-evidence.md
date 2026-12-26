@@ -2,7 +2,7 @@
 
 > 目的：把每条对外主张连接到**可复跑命令、原始日志、版本/提交与环境**，并明确列出未验证项。  
 > **重要区分**：以下日志是主控（lead）在本地生成的自测结果；独立红队复评报告另行列出，二者不可混同。**主控自测 ≠ 独立验收通过**。  
-> 当前结论：迭代一、迭代二独立复评均判定“未通过”；迭代二发现的 B5/I5b/I8/I9/M4 已在 v0.4.0 修复，最终红队验收结论以 `research/evaluation/` 中最新的红队报告为准；在明确“通过”前不宣称验收通过。
+> 当前结论：迭代一、迭代二独立复评均判定“未通过”；迭代二发现的 B5/I5b/I8/I9/M4 已在 v0.4.0 修复。**最终复评第一轮仍判未通过**（A=74.1，数值线与净升达标，但 G5 未过：I10 新归档可被改写成 legacy v0.2 形状；另有 M6/M7 次要）。I10/M6/M7 已在后续提交修复并送 red-team 重评；**在最新重评报告明确“通过”前不宣称验收通过**。
 
 ## 1. 版本与环境
 
@@ -14,7 +14,7 @@
 | 运行时依赖 | Python ≥3.11，零第三方运行时依赖（仅标准库）；开发期 pytest/pytest-cov/ruff/build |
 | 远端 CI | `.github/workflows/ci.yml` 已配置但远端**未运行**（未在远端运行） |
 | 未验证平台 | Linux、macOS、Python 3.11/3.13 等**未实测**；不宣称跨平台全绿 |
-| 独立红队 | 首版、迭代一、迭代二报告均已入库；迭代三/最终报告见 `research/evaluation/iteration3-*` 或 `final-*`（若尚不存在则以“未完成独立验收”对待） |
+| 独立红队 | 首版、迭代一、迭代二报告与 `final-red-team-review.md`（最终复评第一轮：未通过）均已入库；重评结果见 `research/evaluation/final-red-team-rereview.md`（若尚不存在则以“未完成最终验收”对待） |
 
 ## 2. 本轮（迭代三 v0.4.0）质量门
 
@@ -22,14 +22,14 @@
 
 | 检查 | 命令（要点） | 结果 | 原始日志 |
 |---|---|---|---|
-| 主测试套件 + 覆盖率 | `python -m pytest --ignore=tests/test_docs_contract.py --cov=spechelix --cov-report=term-missing` | **135 passed；总覆盖率 86.62%（门槛 85%）** | [`research/evaluation/logs/iteration3-pytest.txt`](../research/evaluation/logs/iteration3-pytest.txt) |
+| 主测试套件 + 覆盖率 | `python -m pytest --ignore=tests/test_docs_contract.py --cov=spechelix --cov-report=term-missing`（I10/M6 修复后重跑） | **136 passed；总覆盖率 86.64%（门槛 85%）** | [`research/evaluation/logs/iteration3-pytest.txt`](../research/evaluation/logs/iteration3-pytest.txt) |
 | 文档契约测试（在主日志生成后执行） | `python -m pytest tests/test_docs_contract.py -o addopts=-q -q` | **5 passed** | [`research/evaluation/logs/iteration3-docs.txt`](../research/evaluation/logs/iteration3-docs.txt) |
 | Lint | `ruff check src tests` | **All checks passed!**（0 error） | [`iteration3-ruff.txt`](../research/evaluation/logs/iteration3-ruff.txt) |
 | 构建 | `python -m build` | **成功**；`spechelix-0.4.0-py3-none-any.whl` 与 `spechelix-0.4.0.tar.gz`（字节数见日志/下表） | [`iteration3-build.txt`](../research/evaluation/logs/iteration3-build.txt) |
 | clean venv wheel smoke | 新建 venv 仅安装 wheel，执行 `--version`、`init`、`doctor`、`new`、`check` | CLI 输出 `SpecHelix 0.4.0`；init `ok:true`；doctor `ok:true`；draft 新变更可创建（check 如实为 draft 未绿） | [`iteration3-wheel-smoke.txt`](../research/evaluation/logs/iteration3-wheel-smoke.txt) |
 | LedgerLite 示例 | `spechelix -C examples/ledgerlite doctor --json`；`python -m unittest discover -s tests -q` | doctor `ok:true`，0 active / 4 archived / 1 capability，兼容性 `current` 且 4 个 legacy v0.1 归档被识别为 read-only（notes）；**Ran 13 tests ... OK** | [`iteration3-example.txt`](../research/evaluation/logs/iteration3-example.txt) |
 
-> **共 140 项测试**（主套件 135 + 文档契约 5，均为本轮实际运行）。文档契约测试校验主日志中的通过数/覆盖率/禁用宣称/链接，因此它在主日志生成后单独运行并保存第二份原始日志；两份日志合起来覆盖全部 140 项。上表覆盖率/字节数等具体数字以最终日志与本文件更新后的表格为准；若日志与本文件不一致，视为发布阻断并由 `tests/test_docs_contract.py` 检出。
+> **共 141 项测试**（主套件 136 + 文档契约 5，均为本轮实际运行）。文档契约测试校验主日志中的通过数/覆盖率/禁用宣称/链接，因此它在主日志生成后单独运行并保存第二份原始日志；两份日志合起来覆盖全部 141 项。覆盖率是**本次日志运行值**（不同机器/运行在 86.6%–86.7% 间小幅波动；独立复评第一轮实测 86.66%–86.70%，均 ≥85%），本文档写提交日志的精确值并说明波动；若日志与本文件不一致，视为发布阻断并由 `tests/test_docs_contract.py` 检出。
 
 ## 3. 主张 → 证据映射
 
@@ -42,6 +42,7 @@
 | archive 当前树重跑全部门禁；失败不写规范 | `service.py::_archive_locked` | `tests/test_iteration1.py`、`test_integrity_iter2.py`、`test_proof_and_archive.py` |
 | 同一变更并发单写锁；不同变更并发 archive 串行化 + 同快照合并 + CAS | `service.py::_change_lock`、`_project_archive_lock`、`_archive_locked` | `tests/test_iteration1.py::test_concurrent_task_updates...`、`tests/test_integrity_iter2.py`（并发 archive、手工锁、CAS 注入）；红队 iteration2 独立复现 B4 关闭 |
 | 归档 manifest 字段/元数据/operations/acceptance_covered/evidence_digest/archive_reverification/时间戳证据绑定；v0.1 与 v0.2 旧归档兼容 | `service.py::doctor` | `tests/test_iteration1.py` doctor 测试、`test_integrity_iter2.py::test_doctor_detects_tampering...`、`tests/test_compatibility_iter3.py`（真实 v0.2 fixture、时间绑定、v0.1 示例） |
+| 新归档不能自我声明为 legacy v0.2：只加 generator_version、只改根相对路径、任意非 0.2.x generator+根相对均拒；仅 `generator_version:0.2.x` 且全部路径根相对才进入 legacy（真实 v0.2 形状）；无签名全权重标记属已披露边界 | `service.py::doctor` legacy_v02_layout 联合判定 | `tests/test_iteration3_edges.py::test_current_archive_cannot_self_declare_itself_legacy_v02`、`test_doctor_rejects_malformed_v02_legacy_archive_edges`、`tests/test_compatibility_iter3.py::test_real_v02_archive_fixture...` |
 | 非作者评审、自审 trim/casefold 拒绝、findings 跨指纹闭环（原评审人新指纹 resolve） | `evaluation.py`、`findings.py`、`service.py::record_review` | `tests/test_iteration2.py`、`tests/test_findings_unit.py`、`tests/test_proof_and_archive.py` |
 | deep 独立与对抗 pass 必须来自不同归一化评审人 | `evaluation.py` | `tests/test_iteration2.py::test_deep_independent_and_adversarial_must_be_different_reviewer_keys` |
 | light 只能 ADDED；MODIFIED/REMOVED 既有需求、sensitive_capabilities → `track-too-low`；语义反转与纯文案澄清均拒 | `evaluation.py`、`workspace.py` | `tests/test_iteration2.py::test_light_modified_acceptance_or_removal...`、`test_light_cannot_modify_existing_requirement_even_with_identical_acceptance`、`test_sensitive_capability_floor...`；红队 iteration2 I8 关闭回归 |
@@ -58,12 +59,12 @@
 | v0.1.0 `4cb013c` | **未通过**（A=65.8±4.5，G2/G4 未过；B1 全 skip、B2 并发写丢更新、B3 archive 不重跑等） | `research/evaluation/baseline-red-team-review.md`、`baseline-evidence.md` |
 | v0.2.0 `6956e4d` | **未通过**（A=67.3±4.5，较首版 +1.5，G4 未过；旧 B1/B2/B3/I1–I4 关闭；新增 B4 并发 archive 丢需求、I5/I6/I7/M2） | `iteration1-red-team-review.md`、`logs/iteration1-pytest.txt`（99 passed / 85.00%）、`iteration1-build.txt` |
 | v0.3.0 `784f686` | **未通过**（A=71.2±4.5，较迭代一 +3.9、较首版 +5.4，数值达 70；G5 未过；B4/I5 原项/I6/I7/M2 关闭；新增 B5 v0.2 归档兼容回归、I5b 隐藏 JUnit testcase、I8 light 语义反转、I9/M4） | `iteration2-red-team-review.md`、`iteration2-scorecard.json`、`logs/iteration2-pytest.txt`（123 passed / 85.48%）、`iteration2-build.txt` |
-| v0.4.0 | 修复 B5/I5b/I8/I9/M4 + 发布收口；**最终独立验收结论以尚未回填的最新红队报告为准** | 本轮日志见 §2；`docs/iterations/03-result.md` |
+| v0.4.0 | 修复 B5/I5b/I8/I9/M4 + 发布收口；最终复评第一轮：**未通过**（A=74.1，G5 未过：I10；M6/M7 次要）；I10/M6/M7 修复后送重评，**结论以重评报告为准** | `final-red-team-review.md`、`final-scorecard.json`；本轮日志见 §2；`docs/iterations/03-result.md` |
 
 ## 5. 独立红队评审状态
 
 - 首版、迭代一、迭代二均由 `red-team` 独立出具报告/评分卡；结论均为**未通过验收**，未删除失败记录。
-- 迭代三（v0.4.0）的独立复评/最终验收尚未在本文件写入结论；**在 red-team 明确给出通过之前，README、final-report 与最终回复不得表述为“验收通过”**。若最终报告判定仍未通过，则按报告列出残余阻断并如实交付，不掩盖。
+- v0.4.0 最终复评第一轮（对象 `5304425`）：red-team 判定 **未通过**（A=74.1±4.5；G1–G4 通过、**G5 未过**；I10 重要）。报告 `final-red-team-review.md`、`final-scorecard.json` 已入库保留。修复后的重评报告（预期 `final-red-team-rereview.md`）尚未写入时按“未完成最终验收”对待；**在 red-team 明确给出通过之前，README、final-report 与最终回复不得表述为“验收通过”**。
 - 红队评审属于独立智能体评审，不是独立人类审计或外部认证。
 
 ## 6. 未验证 / 不主张

@@ -1,6 +1,6 @@
 # 迭代三结果：修复复评阻断与发布收口（v0.4.0）
 
-> 状态：**实现与主控自测完成；最终独立复评待 red-team 出具**。本文件只记录改动、自测证据与反思，**不自判通过验收**。  
+> 状态：**实现与主控自测完成；最终复评第一轮未通过（A=74.1，G5 未过：I10；M6/M7 次要）**。I10/M6/M7 已修复并送 red-team 重评；最终验收状态以重评报告为准。本文件只记录改动、自测证据与反思，**不自判通过验收**。  
 > 起点：main `11dfae7`（含 v0.3.0 `784f686` 与迭代一/二红队报告）；实现于分支 `iter3` 工作树，合并提交见最终 `git log`。
 
 ## 1. 输入与取舍
@@ -23,6 +23,7 @@
   - 仅此布局允许 `generator_version`（必须为非空字符串；发 warning：旧信息字段仅为兼容容忍、不独立验证）；
   - 仅此布局把根相对 evidence 路径归一化为归档内 `evidence/gates/...` 后与 archived artifacts 对账；归一化前校验前缀与 `..`；非 legacy 归档若用根相对路径或出现 `generator_version` 仍报错；
   - 当前 v0.3/v0.4 归档仍写归档内相对路径且不写 generator_version；已有测试“fresh archive 加 generator_version 被拒”保持通过。
+  - **I10 后续修复（最终复评第一轮后）**：原 legacy 判定仅看任一根相对路径，导致当前归档只改根相对路径（或加任意 generator_version）即被当作 legacy 放行。现要求旧版特征**同时合法**：`generator_version` 必须匹配 `0.2.<digits>`，且全部 reverify 路径必须为 `.spechelix/changes/<change_id>/...` 根相对；否则按当前格式处理，只加字段/只改路径/任意非 0.2 generator+根相对/0.2.x 但路径仍归档内相对均被拒。反例见 `tests/test_iteration3_edges.py::test_current_archive_cannot_self_declare_itself_legacy_v02`。**残余边界**：无签名 manifest 无法与“全权重写并同时伪造 0.2.x generator 与全部根相对路径的完整旧版形状”区分；该重标记属已披露的本地完整性/全权伪造边界，不再宣称“新格式在任何改写下必定拒绝”。
 - 回归 fixture：`tests/fixtures/v02_archive/` 由**真实 v0.2.0 CLI（commit 6956e4d）** 在临时项目生成后提交（含 manifest、gates、evidence、report、delta、change.json、constitution/skill/AGENTS/config），非手写假数据。测试断言原始 manifest 确有 generator_version=0.2.0 与根相对路径；v0.4 doctor `ok=true`、errors=[]、出现 legacy warning、compatibility archive_policy_versions={"2":1}、status update-available（generator 0.2.0≠CLI 0.4.0）。
 
 ### 2.2 I5b（重要）：JUnit 容器/隐藏 testcase 封堵
@@ -43,7 +44,7 @@
 
 ### 2.4 I9（次要）：retrack 审计字段
 
-- `policy.validate_track_history` 对每个 `retracked` 事件要求非空字符串 `at`、`reason`；若存在 `by` 必须非空字符串；`service.retrack_change` 新记录 `by = manifest.author`。缺失/非法 → `track-history-invalid` 并阻断 verified/archive。
+- `policy.validate_track_history` 对每个 `retracked` 事件要求非空字符串 `at`、`reason`；若存在 `by` 必须非空字符串；**M6 后续修复**：`at` 必须能被 `datetime.fromisoformat` 解析为 ISO-8601 时间戳（`not-a-time`/`x` 被拒），文档与代码一致。`service.retrack_change` 新记录 `by = manifest.author`。缺失/非法 → `track-history-invalid` 并阻断 verified/archive。
 - 测试：`tests/test_findings_unit.py` 合法历史补 at/by；新增缺 at、缺 reason、空白 by 三反例；`tests/test_iteration2.py` retrack 流程保持通过。
 
 ### 2.5 M4（次要）：归档时间绑定重验证据
@@ -73,8 +74,8 @@
 
 | 检查 | 结果 | 原始日志 |
 |---|---|---|
-| pytest 主套件 + 覆盖率 | **135 passed；总覆盖率 86.62%**（门槛 85%） | `research/evaluation/logs/iteration3-pytest.txt` |
-| 文档契约测试（主日志生成后单独运行） | **5 passed**；共 **140 项测试通过** | `research/evaluation/logs/iteration3-docs.txt` |
+| pytest 主套件 + 覆盖率（I10/M6 修复后重跑） | **136 passed；总覆盖率 86.64%**（门槛 85%；本次日志运行值，不同运行 86.6%–86.7% 小幅波动） | `research/evaluation/logs/iteration3-pytest.txt` |
+| 文档契约测试（主日志生成后单独运行） | **5 passed**；共 **141 项测试通过** | `research/evaluation/logs/iteration3-docs.txt` |
 | ruff | All checks passed! | `logs/iteration3-ruff.txt` |
 | build | sdist `spechelix-0.4.0.tar.gz`、wheel `spechelix-0.4.0-py3-none-any.whl` 构建成功（字节数见 build 日志） | `logs/iteration3-build.txt` |
 | clean venv wheel smoke | 新 venv 仅装 wheel；`SpecHelix 0.4.0`；init ok、doctor ok、new draft 成功 | `logs/iteration3-wheel-smoke.txt` |
@@ -100,4 +101,13 @@
 
 ## 5. 最终独立复评
 
-> 待 red-team 基于 v0.4.0 最终提交独立复评后填写：B5/I5b/I8/I9/M4 是否关闭、旧关闭项是否无回退、A±U 与 G1–G5/H1–H5、是否达到最终验收门槛、剩余阻断与交付建议。**在最终报告明确通过前，本文件与 README/最终报告均不得表述为“验收通过”。**
+### 5.1 第一轮（对象 `5304425`）：**未通过**
+
+- red-team 最终复评判定：**未通过最终验收**。实现级 **A=74.1±4.5**（R=76.6，区间 [69.6,78.6]；较迭代二 +2.9、较首版 +8.3，数值达到 A≥70 与净升≥8），但 **G5 未通过**（G1–G4 通过）：新发现**重要 I10**——v0.4 的 legacy v0.2 判定可被同一 manifest 自我声明：新归档只改 `evidence_path` 为根相对即 `doctor ok=true`；再加任意 `generator_version:"9.9.9"` 也 ok（仅 legacy warning），与文档“新格式仍拒 generator_version/根相对路径”不符。另 M6（retrack `at` 未校验 ISO 格式）、M7（独立复跑覆盖率 86.66–86.70% 与文档/日志 86.62% 精确值差异）、M4b（+60s 成对位移仍在 300s 容差内，已披露）为次要。
+- 报告：`research/evaluation/final-red-team-review.md`（SHA256 前缀 `5034ce56e9fe5e30`）、`final-scorecard.json`（前缀 `3972e9c8daf65a48`）。
+- 本轮**已确认关闭/通过**：B5 原问题（真实 v0.2 与 v0.3、v0.1 归档均可通过，独立自建旧归档并通过，只读）；I5b 全拒且合法 pytest JUnit 通过；I8 light 只能 ADDED（语义反转与纯文案 MODIFIED 均 track-too-low、规范字节不变；ADDED 通过）；I9 缺 at/reason/空 by 被拒；M4 600 秒成对篡改检出；B1–B4、I1–I7、M1/M2、findings/deep/retrack/v0.1 兼容无回退；`doctor.compatibility` 只读且语义正确；135 主测试 + 5 文档契约通过（独立隔离 TEMP/干净导出），ruff/build/wheel smoke/LedgerLite 通过。
+
+### 5.2 I10/M6/M7 修复后送重评（待回填）
+
+- 已修：legacy v0.2 判定要求 `generator_version=0.2.<digits>` 且全部 reverify 路径根相对同时成立；新增 `test_current_archive_cannot_self_declare_itself_legacy_v02` 反例与真实 v0.2 fixture 正例；`retracked.at` 改为 ISO-8601 解析校验并补 `not-a-time`/`x` 反例；文档说明覆盖率运行值小幅波动与无签名全权重标记边界。
+- 重评报告（待 red-team 出具）：`research/evaluation/final-red-team-rereview.md`、`final-rereview-scorecard.json`。**在重评报告明确通过前，本文件与 README/最终报告均不得表述为“验收通过”。**

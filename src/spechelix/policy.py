@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,8 +79,14 @@ def validate_track_history(history: object) -> tuple[str | None, list[str]]:
         elif kind == "retracked":
             old_track = event.get("from")
             new_track = event.get("to")
-            if not isinstance(event.get("at"), str) or not event["at"].strip():
+            at_value = event.get("at")
+            if not isinstance(at_value, str) or not at_value.strip():
                 issues.append("retracked event requires a non-empty 'at' timestamp")
+            else:
+                try:
+                    datetime.fromisoformat(at_value.strip().replace("Z", "+00:00"))
+                except ValueError:
+                    issues.append("retracked event 'at' must be a valid ISO-8601 timestamp")
             if not isinstance(event.get("reason"), str) or not event["reason"].strip():
                 issues.append("retracked event requires a non-empty 'reason'")
             if "by" in event and (not isinstance(event.get("by"), str) or not event["by"].strip()):

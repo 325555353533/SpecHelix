@@ -1,4 +1,4 @@
-SpecHelix 0.4.0
+﻿SpecHelix 0.4.0
 {
   "adapters": [
     "generic"
@@ -7,7 +7,7 @@ SpecHelix 0.4.0
   "next": "spechelix new first-change --title \"First change\" --track light",
   "ok": true,
   "project": "Wheel Smoke",
-  "root": "D:\\d��\\spechelix\\.worktrees\\iter3\\.spike-tmp\\i3wheelproj"
+  "root": "D:\\d��\\spechelix\\.spike-tmp\\i3wheelproj"
 }
 {
   "active_changes": 0,

@@ -33,8 +33,10 @@ def test_doctor_rejects_malformed_v02_legacy_archive_edges(tmp_path: Path) -> No
     original = manifest_path.read_text(encoding="utf-8")
     assert service.doctor()["ok"] is True
     mutations = (
-        ("invalid_generator_type", lambda d: d.update({"generator_version": 42}), "invalid legacy generator_version"),
-        ("empty_generator", lambda d: d.update({"generator_version": "  "}), "invalid legacy generator_version"),
+        # A malformed/unknown generator marker is not a legacy v0.2 marker, so
+        # the manifest is treated as current and the field is unexpected.
+        ("invalid_generator_type", lambda d: d.update({"generator_version": 42}), "unexpected=generator_version"),
+        ("empty_generator", lambda d: d.update({"generator_version": "  "}), "unexpected=generator_version"),
         (
             "foreign_root_relative_path",
             lambda d: (
@@ -170,3 +172,46 @@ def test_junit_testsuites_root_summary_edge_cases(tmp_path: Path) -> None:
     report.write_text(f"<testsuites>{suite}</testsuites>", encoding="utf-8")
     counts, error = validate_report_file(report, "junit-xml")
     assert error is None and counts is not None and counts.tests_run == 1 and counts.tests_passed == 1
+
+
+def test_current_archive_cannot_self_declare_itself_legacy_v02(svc: SpecHelix) -> None:
+    manifest_path = _fresh_archive(svc, change_id="self-legacy")
+    original_text = manifest_path.read_text(encoding="utf-8")
+    original = json.loads(original_text)
+    assert "generator_version" not in original
+    results = original["archive_reverification"]["results"]
+    assert all(item["evidence_path"].startswith("evidence/gates/") for item in results)
+    root_relative = {
+        "evidence_path": f".spechelix/changes/self-legacy/{results[0]['evidence_path']}"
+    }
+    assert svc.doctor()["ok"] is True
+    cases = (
+        ("generator_only", lambda d: d.update({"generator_version": "9.9.9"}), "unexpected=generator_version"),
+        ("root_relative_only", lambda d: d["archive_reverification"]["results"][0].update(root_relative), "only accepted for legacy v0.2 archives"),
+        (
+            "root_relative_with_arbitrary_generator",
+            lambda d: (
+                d.update({"generator_version": "9.9.9"}),
+                d["archive_reverification"]["results"][0].update(root_relative),
+            ),
+            "unexpected=generator_version",
+        ),
+        (
+            "root_relative_with_newer_generator",
+            lambda d: (
+                d.update({"generator_version": "0.3.0"}),
+                d["archive_reverification"]["results"][0].update(root_relative),
+            ),
+            "unexpected=generator_version",
+        ),
+        ("future_02_patch_without_paths", lambda d: d.update({"generator_version": "0.2.5"}), "unexpected=generator_version"),
+    )
+    for label, mutate, needle in cases:
+        data = json.loads(json.dumps(original))
+        mutate(data)
+        manifest_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        result = svc.doctor()
+        assert result["ok"] is False, label
+        assert any(needle in error for error in result["errors"]), (label, result["errors"])
+        manifest_path.write_text(original_text, encoding="utf-8")
+        assert svc.doctor()["ok"] is True, label
