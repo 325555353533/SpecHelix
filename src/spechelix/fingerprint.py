@@ -106,6 +106,12 @@ def _add_timing(diagnostics: FingerprintDiagnostics | None, stage: str, started_
     diagnostics.timings_ms[stage] = diagnostics.timings_ms.get(stage, 0.0) + elapsed_ms
 
 
+def record_diagnostic_timing(stage: str, started_ns: int) -> None:
+    """Record one wall-clock stage in the active diagnostics context, if any."""
+
+    _add_timing(_FINGERPRINT_DIAGNOSTICS.get(), stage, started_ns)
+
+
 def _git_category(args: list[str]) -> str:
     if args[:2] == ["rev-parse", "--show-toplevel"]:
         return "top_level_probe"
@@ -137,6 +143,37 @@ class Fingerprint:
             "track": self.track,
             "git": self.git,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class GitContext:
+    """Immutable snapshot of the Git audit metadata for one source collection."""
+
+    is_repo: bool
+    head: str | None = None
+    branch: str | None = None
+    dirty: bool | None = None
+    changed_files: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "is_repo": self.is_repo,
+            "head": self.head,
+            "branch": self.branch,
+            "dirty": self.dirty,
+            "changed_files": list(self.changed_files),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SourceSnapshot:
+    """One read-only source-tree collection shared by an operation."""
+
+    root: Path
+    paths: tuple[str, ...]
+    code_digest: str
+    file_count: int
+    git_context: GitContext
 
 
 def _run_git(root: Path, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> subprocess.CompletedProcess[bytes] | None:
@@ -197,16 +234,16 @@ def list_source_files(root: Path) -> list[str]:
 
 
 def _list_source_files(root: Path) -> list[str]:
-    """List source files relative to *root* as sorted POSIX paths.
+    root = root.resolve()
+    return _list_source_files_with_git(root, _is_git_repo(root))
 
-    Git-aware when available: tracked + untracked non-ignored files. Falls back
-    to a deterministic directory walk outside git. ``.spechelix`` and common
-    build/VCS directories are always excluded.
-    """
+
+def _list_source_files_with_git(root: Path, is_git_repo: bool) -> list[str]:
+    """List source files relative to *root* for an already-probed git context."""
 
     root = root.resolve()
     paths: list[str] = []
-    if _is_git_repo(root):
+    if is_git_repo:
         result = _run_git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
         if result is not None and result.returncode == 0:
             for raw in result.stdout.split(b"\0"):
@@ -270,29 +307,24 @@ def hash_source_tree(root: Path) -> tuple[str, int]:
     return digest.hexdigest(), len(files)
 
 
-def git_snapshot(root: Path) -> dict[str, Any]:
-    """Best-effort git metadata for audit evidence; never required for correctness."""
+def _git_context(root: Path, is_repo: bool) -> GitContext:
+    """Build the immutable Git audit context once the top-level probe is known."""
 
-    snapshot: dict[str, Any] = {
-        "is_repo": False,
-        "head": None,
-        "branch": None,
-        "dirty": None,
-        "changed_files": [],
-    }
-    if not _is_git_repo(root):
-        return snapshot
-    snapshot["is_repo"] = True
+    if not is_repo:
+        return GitContext(is_repo=False)
+    head_value: str | None = None
     head = _run_git(root, ["rev-parse", "HEAD"])
     if head is not None and head.returncode == 0:
-        snapshot["head"] = head.stdout.decode("utf-8", errors="replace").strip() or None
+        head_value = head.stdout.decode("utf-8", errors="replace").strip() or None
+    branch_value: str | None = None
     branch = _run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
     if branch is not None and branch.returncode == 0:
-        snapshot["branch"] = branch.stdout.decode("utf-8", errors="replace").strip() or None
+        branch_value = branch.stdout.decode("utf-8", errors="replace").strip() or None
+    dirty: bool | None = None
+    changed: list[str] = []
     status = _run_git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
     if status is not None and status.returncode == 0:
         entries = [part for part in status.stdout.split(b"\0") if part]
-        changed: list[str] = []
         index = 0
         while index < len(entries):
             entry = entries[index].decode("utf-8", errors="replace")
@@ -305,9 +337,21 @@ def git_snapshot(root: Path) -> dict[str, Any]:
             changed.append(entry)
             if len(entry) >= 3 and entry[0] in {"R", "C"}:
                 index += 1
-        snapshot["changed_files"] = changed[:200]
-        snapshot["dirty"] = bool(changed)
-    return snapshot
+        changed = changed[:200]
+        dirty = bool(changed)
+    return GitContext(
+        is_repo=True,
+        head=head_value,
+        branch=branch_value,
+        dirty=dirty,
+        changed_files=tuple(changed),
+    )
+
+
+def git_snapshot(root: Path) -> dict[str, Any]:
+    """Best-effort git metadata for audit evidence; never required for correctness."""
+
+    return _git_context(root, _is_git_repo(root)).to_dict()
 
 
 def _file_sha(path: Path) -> str | None:
@@ -316,17 +360,46 @@ def _file_sha(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def compute_fingerprint(root: Path, change_dir: Path, manifest: ChangeManifest) -> Fingerprint:
-    """Compute the freshness fingerprint for *change_dir* in *root*."""
+def collect_source(root: Path) -> SourceSnapshot:
+    """Collect the source tree once: paths, code digest and Git audit context."""
 
     root = root.resolve()
+    diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
+    enum_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
+    is_repo = _is_git_repo(root)
+    paths = _list_source_files_with_git(root, is_repo)
+    _add_timing(diagnostics, "enumerate", enum_started_ns)
+
+    hash_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
+    digest = hashlib.sha256()
+    for rel in paths:
+        digest.update(rel.encode("utf-8", errors="surrogateescape"))
+        digest.update(b"\0")
+        digest.update(_hash_file_for_fingerprint(root / rel).encode("ascii"))
+        digest.update(b"\0")
+    _add_timing(diagnostics, "content_hash", hash_started_ns)
+
+    git_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
+    git_context = _git_context(root, is_repo)
+    _add_timing(diagnostics, "git_audit", git_started_ns)
+    return SourceSnapshot(
+        root=root,
+        paths=tuple(paths),
+        code_digest=digest.hexdigest(),
+        file_count=len(paths),
+        git_context=git_context,
+    )
+
+
+def bind_change(source: SourceSnapshot, change_dir: Path, manifest: ChangeManifest) -> Fingerprint:
+    """Bind one change's freshly-read inputs to an already collected source tree."""
+
     change_dir = change_dir.resolve()
     diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
-    total_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
     if diagnostics is not None:
         diagnostics.compute_calls += 1
-    code_digest, file_count = hash_source_tree(root)
     binding_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
+    root = source.root
 
     specs_dir = change_dir / "specs"
     spec_entries: list[dict[str, Any]] = []
@@ -353,20 +426,28 @@ def compute_fingerprint(root: Path, change_dir: Path, manifest: ChangeManifest) 
         "specs": spec_entries,
         "baseline": dict(sorted(manifest.baseline.items())),
         "baseline_snapshots": baseline_entries,
-        "code_digest": code_digest,
-        "file_count": file_count,
+        "code_digest": source.code_digest,
+        "file_count": source.file_count,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     digest = hashlib.sha256(encoded).hexdigest()
     _add_timing(diagnostics, "binding", binding_started_ns)
-    git_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
-    git = git_snapshot(root)
-    _add_timing(diagnostics, "git_audit", git_started_ns)
-    _add_timing(diagnostics, "total", total_started_ns)
     return Fingerprint(
         digest=digest,
-        code_digest=code_digest,
-        file_count=file_count,
+        code_digest=source.code_digest,
+        file_count=source.file_count,
         track=manifest.track,
-        git=git,
+        git=source.git_context.to_dict(),
     )
+
+
+def compute_fingerprint(root: Path, change_dir: Path, manifest: ChangeManifest) -> Fingerprint:
+    """Compute the freshness fingerprint for *change_dir* in *root*."""
+
+    root = root.resolve()
+    diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
+    total_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
+    source = collect_source(root)
+    result = bind_change(source, change_dir, manifest)
+    _add_timing(diagnostics, "total", total_started_ns)
+    return result

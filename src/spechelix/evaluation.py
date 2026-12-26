@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import SCHEMA_VERSION
 from .artifacts import extract_h2_sections, parse_gates_document, parse_tasks
@@ -18,7 +18,7 @@ from .findings import (
     fold_finding_records,
     review_record_shape_valid,
 )
-from .fingerprint import Fingerprint, compute_fingerprint
+from .fingerprint import Fingerprint, bind_change, compute_fingerprint
 from .models import (
     ChangeReport,
     Gate,
@@ -37,6 +37,9 @@ from .specs import (
 )
 from .util import read_text, sha256_file, validate_capability
 from .workspace import Workspace
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .snapshot import ReadScope
 
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 _GIVEN_RE = re.compile(r"\bgiven\b", re.I)
@@ -61,7 +64,9 @@ def _add(
     issues.append(Issue(code=code, message=message, hint=hint, severity=severity))
 
 
-def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
+def evaluate_change(
+    workspace: Workspace, change_id: str, *, scope: ReadScope | None = None
+) -> ChangeReport:
     """Evaluate a single active change and return its derived status."""
 
     cdir = workspace.changes_dir / change_id
@@ -296,7 +301,10 @@ def evaluate_change(workspace: Workspace, change_id: str) -> ChangeReport:
                     )
 
     # --------------------------------------------------- canonical & baseline
-    current_fp = compute_fingerprint(workspace.root, cdir, manifest)
+    if scope is None:
+        current_fp = compute_fingerprint(workspace.root, cdir, manifest)
+    else:
+        current_fp = bind_change(scope.source_once(), cdir, manifest)
     for cap, delta in sorted(deltas.items()):
         canonical_path = workspace.canonical_path(cap)
         existing: CanonicalSpec | None = None

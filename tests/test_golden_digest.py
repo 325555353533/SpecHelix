@@ -376,13 +376,13 @@ def test_fingerprint_diagnostics_counts_git_categories_and_stages(golden_tmp: Pa
 
     data = diag.to_dict()
     assert data["compute_calls"] == 1
-    assert data["git_subprocess_count"] == 6
+    assert data["git_subprocess_count"] == 5
     assert data["git_subcommands"] == {
         "branch": 1,
         "head": 1,
         "ls_files": 1,
         "status": 1,
-        "top_level_probe": 2,
+        "top_level_probe": 1,
     }
     assert sum(data["git_subcommands"].values()) == data["git_subprocess_count"]
     assert set(data["timings_ms"]) == {
@@ -403,17 +403,17 @@ def test_fingerprint_diagnostics_non_git_and_nested_context(golden_tmp: Path) ->
     # A non-Git root still probes for a top-level twice (list + git_snapshot).
     with fingerprint_diagnostics() as outer:
         first = compute_fingerprint(root, change_dir, manifest)
-        assert outer.git_subprocess_count == 2
-        assert outer.git_subcommands == {"top_level_probe": 2}
+        assert outer.git_subprocess_count == 1
+        assert outer.git_subcommands == {"top_level_probe": 1}
         with fingerprint_diagnostics() as inner:
             compute_fingerprint(root, change_dir, manifest)
-            assert inner.git_subprocess_count == 2
+            assert inner.git_subprocess_count == 1
             assert inner.compute_calls == 1
         # The inner context is isolated and does not leak into the outer one.
-        assert outer.git_subprocess_count == 2
+        assert outer.git_subprocess_count == 1
         assert outer.compute_calls == 1
         compute_fingerprint(root, change_dir, manifest)
-        assert outer.git_subprocess_count == 4
+        assert outer.git_subprocess_count == 2
         assert outer.compute_calls == 2
     assert first.file_count > 0
 
@@ -432,4 +432,4 @@ def test_fingerprint_diagnostics_isolated_after_exception(golden_tmp: Path) -> N
         assert fresh.git_subprocess_count == 0
         compute_fingerprint(root, change_dir, manifest)
         assert fresh.compute_calls == 1
-        assert fresh.git_subprocess_count == 2
+        assert fresh.git_subprocess_count == 1

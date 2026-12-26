@@ -1,0 +1,194 @@
+"""PR-02: one read-only operation collects the source tree exactly once."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import golden_fixtures as gf
+import pytest
+from conftest import cdir, make_verified
+
+import spechelix.snapshot as snapshot_module
+from spechelix import cli
+from spechelix.fingerprint import (
+    bind_change,
+    collect_source,
+    compute_fingerprint,
+    fingerprint_diagnostics,
+    git_snapshot,
+    hash_source_tree,
+    list_source_files,
+)
+from spechelix.service import SpecHelix
+from spechelix.snapshot import ReadScope
+
+
+def _install_collect_counter(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls = [0]
+    original = snapshot_module.collect_source
+
+    def spy(root: Path):
+        calls[0] += 1
+        return original(root)
+
+    monkeypatch.setattr(snapshot_module, "collect_source", spy)
+    return calls
+
+
+def test_collect_source_and_bind_change_match_legacy_entry_points(svc: SpecHelix) -> None:
+    svc.new_change("snap-one", "Snapshot one", track="light", capabilities=["auth"], author="Alice")
+    cdir_path = cdir(svc.root, "snap-one")
+    manifest = svc.ws.read_manifest(cdir_path)
+
+    source = collect_source(svc.root)
+    assert source.root == svc.root.resolve()
+    assert source.paths == tuple(list_source_files(svc.root))
+    assert source.file_count == len(source.paths)
+    assert source.code_digest == hash_source_tree(svc.root)[0]
+    assert source.git_context.to_dict() == git_snapshot(svc.root)
+
+    bound = bind_change(source, cdir_path, manifest)
+    legacy = compute_fingerprint(svc.root, cdir_path, manifest)
+    assert bound == legacy
+    assert bound.to_dict() == legacy.to_dict()
+
+    # bind_change still re-reads the per-change inputs: one changed file changes
+    # only the binding digest, not source.code_digest.
+    (cdir_path / "proposal.md").write_text(
+        (cdir_path / "proposal.md").read_text(encoding="utf-8") + "\nChanged line.\n",
+        encoding="utf-8",
+    )
+    bound_again = bind_change(source, cdir_path, manifest)
+    assert bound_again.code_digest == bound.code_digest
+    assert bound_again.digest != bound.digest
+
+
+def test_check_status_next_collect_source_once_for_zero_one_and_twenty(
+    svc: SpecHelix,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls = _install_collect_counter(monkeypatch)
+
+    # Zero valid active changes: no scan.
+    assert svc.check() == [] and calls[0] == 0
+    assert svc.status()["active_changes"] == [] and calls[0] == 0
+
+    # One change: one scan.
+    svc.new_change("snap-00", "Snapshot 00", track="light", capabilities=["auth"], author="Alice")
+    calls[0] = 0
+    one = svc.check()
+    assert len(one) == 1 and calls[0] == 1
+
+    # Twenty active changes: still one scan for check / status / next.
+    for index in range(1, 20):
+        svc.new_change(
+            f"snap-{index:02}",
+            f"Snapshot {index:02}",
+            track="light",
+            capabilities=["auth"],
+            author="Alice",
+        )
+    calls[0] = 0
+    normal = svc.check()
+    assert len(normal) == 20 and calls[0] == 1
+
+    calls[0] = 0
+    status = svc.status()
+    assert len(status["active_changes"]) == 20 and calls[0] == 1
+
+    calls[0] = 0
+    assert cli.main(["-C", str(svc.root), "next", "--json"]) == 0
+    capsys.readouterr()
+    assert calls[0] == 1
+
+    calls[0] = 0
+    trace = svc.trace("snap-00")
+    assert trace["change"]["id"] == "snap-00" and calls[0] == 1
+
+    # Explicit ReadScope exposes the same request/collection counts.
+    shared_scope = ReadScope(svc.ws, mode="strict")
+    calls[0] = 0
+    shared = svc.check(scope=shared_scope)
+    assert calls[0] == 1
+    assert shared_scope.source_collections == 1
+    assert shared_scope.source_requests == 20
+    assert [r.to_dict() for r in shared] == [r.to_dict() for r in normal]
+
+    # Verification-only per-change fallback restores the old 20-scan route and
+    # produces the same reports.
+    fallback_scope = ReadScope(svc.ws, mode="strict", per_change_fallback=True)
+    calls[0] = 0
+    fallback = svc.check(scope=fallback_scope)
+    assert calls[0] == 20
+    assert fallback_scope.source_collections == 20
+    assert [r.to_dict() for r in fallback] == [r.to_dict() for r in normal]
+
+
+def test_git_top_level_and_ls_files_once_for_twenty_changes(tmp_path: Path) -> None:
+    root = tmp_path / "snapshot-git"
+    root.mkdir()
+    svc = SpecHelix.init(root, project="snapshot-git", agent="generic")
+    gf.init_git(root)
+    for index in range(20):
+        svc.new_change(
+            f"git-{index:02}",
+            f"Git snapshot {index:02}",
+            track="light",
+            capabilities=["auth"],
+            author="Alice",
+        )
+
+    with gf.isolated_git_environment(), fingerprint_diagnostics() as diag:
+        reports = svc.check()
+    assert len(reports) == 20
+    data = diag.to_dict()
+    assert data["git_subcommands"]["top_level_probe"] == 1
+    assert data["git_subcommands"]["ls_files"] == 1
+    assert data["git_subprocess_count"] == 5
+
+
+def test_two_queries_reread_evidence_and_task_state(svc: SpecHelix) -> None:
+    make_verified(svc, "snap-a", track="standard", capability="auth", req_id="FR-001", author="Alice")
+    make_verified(svc, "snap-b", track="standard", capability="auth", req_id="FR-002", author="Alice")
+
+    first = svc.check()
+    assert [r.id for r in first] == ["snap-a", "snap-b"]
+    assert all(r.verified for r in first)
+
+    # Corrupting snap-b's report is observed on the next independent query;
+    # snap-a remains verified.
+    report = cdir(svc.root, "snap-b") / "evidence" / "reports" / "tests.json"
+    original = report.read_bytes()
+    report.write_bytes(b'{"schema_version": 1, "tests_run": 0}\n')
+    second = svc.check()
+    state = {r.id: r for r in second}
+    assert state["snap-a"].verified is True
+    assert state["snap-b"].verified is False
+    assert "invalid-evidence" in {issue.code for issue in state["snap-b"].issues}
+    report.write_bytes(original)
+
+    assert all(r.verified for r in svc.check())
+
+    # Reopening a task is also re-read on the next query.
+    svc.set_task("snap-a", "T001", done=False)
+    third = svc.check()
+    state = {r.id: r for r in third}
+    assert state["snap-a"].tasks_done() == 0
+    assert state["snap-b"].tasks_done() == 1
+    assert state["snap-a"].verified is False
+    assert state["snap-b"].verified is True
+
+
+def test_gate_change_in_one_change_does_not_stale_another(svc: SpecHelix) -> None:
+    make_verified(svc, "gate-a", track="standard", capability="auth", req_id="FR-001", author="Alice")
+    make_verified(svc, "gate-b", track="standard", capability="auth", req_id="FR-002", author="Alice")
+
+    gates_b = cdir(svc.root, "gate-b") / "gates.json"
+    gates_b.write_text(gates_b.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    reports = {report.id: report for report in svc.check()}
+    assert reports["gate-a"].verified is True
+    assert reports["gate-b"].verified is False
+    assert "evidence-stale" in {issue.code for issue in reports["gate-b"].issues}
+    assert reports["gate-b"].gate_statuses[0].state == "stale"

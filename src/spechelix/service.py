@@ -29,7 +29,7 @@ from .findings import (
     normalize_new_findings,
     normalize_resolves,
 )
-from .fingerprint import POLICY_VERSION, compute_fingerprint
+from .fingerprint import POLICY_VERSION, compute_fingerprint, record_diagnostic_timing
 from .models import (
     REVIEW_MODES,
     VERDICTS,
@@ -39,6 +39,7 @@ from .models import (
 )
 from .policy import TRACK_RANK, validate_track_history
 from .reporting import green_result, result_is_green, validate_report_file
+from .snapshot import ReadScope
 from .specs import (
     CanonicalSpec,
     merge_delta,
@@ -364,13 +365,31 @@ class SpecHelix:
             raise HelixError(f"Could not create change '{change_id}': {exc}") from exc
         return evaluate_change(self.ws, change_id)
 
-    def check(self, change_id: str | None = None) -> list[ChangeReport]:
-        """Evaluate one active change, or all active changes when omitted."""
+    def check(
+        self,
+        change_id: str | None = None,
+        *,
+        scope: ReadScope | None = None,
+    ) -> list[ChangeReport]:
+        """Evaluate one active change, or all active changes when omitted.
+
+        All evaluations in this call share one lazily collected source
+        snapshot.  Per-change artifacts, evidence, reviews and findings are
+        still re-read for every change.
+        """
 
         if change_id is not None:
             path = self.ws.change_dir(change_id)
-            return [evaluate_change(self.ws, path.name)]
-        return [evaluate_change(self.ws, cid) for cid in self.ws.active_change_ids()]
+            ids = [path.name]
+        else:
+            ids = self.ws.active_change_ids()
+        if not ids:
+            return []
+        read_scope = scope if scope is not None else ReadScope(self.ws, mode="strict")
+        started_ns = time.perf_counter_ns()
+        reports = [evaluate_change(self.ws, cid, scope=read_scope) for cid in ids]
+        record_diagnostic_timing("total", started_ns)
+        return reports
 
     def status(self) -> dict[str, Any]:
         active = self.check()
