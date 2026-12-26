@@ -660,6 +660,39 @@ def _emit_diagnostics(diagnostics: Any) -> None:
     print(json.dumps(payload, ensure_ascii=True, sort_keys=True), file=sys.stderr)
 
 
+_SUBCOMMAND_NAMES = frozenset(
+    {"init", "new", "status", "next", "check", "prove", "review", "task", "trace", "archive", "rebase", "retrack", "doctor"}
+)
+
+
+def _diagnostics_request_hint(raw: Sequence[str]) -> bool:
+    """Whether an invalid command line visibly asked for global --diagnostics.
+
+    Only tokens in the global-option position (before the subcommand and
+    before ``--``) count.  Help/version exits are handled separately via the
+    SystemExit code and never emit a diagnostics line.
+    """
+
+    index = 0
+    while index < len(raw):
+        token = raw[index]
+        if token == "--" or token in _SUBCOMMAND_NAMES or token in ("-h", "--help", "--version"):
+            return False
+        if token in ("-C", "--root"):
+            index += 2
+            continue
+        if token.startswith("--root=") or (token.startswith("-C") and len(token) > 2):
+            index += 1
+            continue
+        if token.startswith("--") and len(token) > 2 and "--diagnostics".startswith(token):
+            return True
+        if token.startswith("-"):
+            index += 1
+            continue
+        return False
+    return False
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -668,19 +701,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 reconfigure(errors="replace")
     parser = build_parser()
     raw = list(argv) if argv is not None else sys.argv[1:]
-    # Only a hint for the parse-failure path; a successful parse decides the
-    # real switch via argparse's ``args.diagnostics`` (abbreviations such as
-    # ``--diag`` work, while ``-- --diagnostics`` is a positional value).
-    diagnostics_hint = any(
-        token.startswith("--")
-        and len(token) > 2
-        and "--diagnostics".startswith(token)
-        for token in raw
-    )
     try:
         args = parser.parse_args(raw)
-    except SystemExit:
-        if diagnostics_hint:
+    except SystemExit as exc:
+        # Only a real error exit (not --help/--version) can precede a
+        # diagnostics line, and only when the hint was in global-option position.
+        if getattr(exc, "code", None) not in (0, None) and _diagnostics_request_hint(raw):
             with fingerprint_diagnostics() as diagnostics:
                 _emit_diagnostics(diagnostics)
         raise

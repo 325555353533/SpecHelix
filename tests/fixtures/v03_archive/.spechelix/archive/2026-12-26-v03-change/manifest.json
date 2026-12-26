@@ -4,25 +4,25 @@
   ],
   "archive_reverification": {
     "fingerprint": "2e8c69d5377a78d9dd4b733be0a05312834a439af712355122022d3306ea2447",
-    "performed_at": "2026-12-26T13:12:01.290712Z",
+    "performed_at": "2026-12-26T13:35:09.951338Z",
     "results": [
       {
-        "evidence_path": "evidence/gates/tests/20261226T131200514263Z-2e8c69d5-f772.json",
+        "evidence_path": "evidence/gates/tests/20261226T133509328083Z-2e8c69d5-7191.json",
         "exit_code": 0,
         "gate": "tests",
         "passed": true,
-        "recorded_at": "2026-12-26T13:12:00.514263Z"
+        "recorded_at": "2026-12-26T13:35:09.328083Z"
       }
     ]
   },
-  "archived_at": "2026-12-26T13:12:01.290712Z",
+  "archived_at": "2026-12-26T13:35:09.951338Z",
   "artifacts": {
-    "change.json": "e663b746b229c09e8327546c175a4b99ec0b5f688a365ed2ec538310bbea26fa",
+    "change.json": "6812c2e3ff25268dec379db37fa565500280980bfd58bec45ad79c8995c100a5",
     "design.md": "19551045bac1abb1404e0390d85612c43383e92184010635bfce6fccca1cca80",
-    "evidence/gates/tests/20261226T131157855976Z-2e8c69d5-bed0.json": "dfaa6519239e2e3185212f24f44cefa57b9ad791bd427a922993cbc8131b7c1b",
-    "evidence/gates/tests/20261226T131200514263Z-2e8c69d5-f772.json": "2229e1bad3b167746153698ff726949afc3b8a420480910e0a1c265458b575a8",
+    "evidence/gates/tests/20261226T133506908769Z-2e8c69d5-f326.json": "4ff92fec8f70ee1b5b011dfa4a174a786a6a63dd6b80f50c61c9153558bc0cf6",
+    "evidence/gates/tests/20261226T133509328083Z-2e8c69d5-7191.json": "f8164adc0a7122c59169371ac27179aaa09da93b00a2da146beb4f118cd5ca97",
     "evidence/reports/tests.json": "d7b856846650ba3f85728bddbb1d3493f7d7c223f2ad3aca534081109c2600b6",
-    "evidence/reviews/20261226T131159235169Z-independent-reviewer-4cd9.json": "cbbc4c6307a792746240dd347505bca9fdaa2a0b9c42e89f7feb70c0cb342ace",
+    "evidence/reviews/20261226T133508209681Z-independent-reviewer-fd55.json": "30591bbb21a53ba533320c24595c214626f3b026017d71210a2523284b8510c7",
     "gates.json": "255f14939374534cf7ec00abf87fcaad6aed8b94bf1c9baabe21dceafa0ff62d",
     "proposal.md": "22ffa569d7eb82ce12f9235982e16ef0fa0f4cffc9c94514c2bb3a991904648f",
     "specs/core/spec.md": "dfd80a728750faeaee3d33160aec7894f26f7adde08821322f3af5171aedb6ff",
@@ -30,8 +30,8 @@
   },
   "author": "V03 Author",
   "change_id": "v03-change",
-  "created_at": "2026-12-26T13:11:57Z",
-  "evidence_digest": "36a3ecaa88773a3f4c62279bd44ce144e9c1213fc01fb44ff9ba626e3ee6f032",
+  "created_at": "2026-12-26T13:35:06Z",
+  "evidence_digest": "1c906492bdfbf4da2627ae5e553cbede51a22f8d08f4bc272c313d72cd9094d5",
   "operations": {
     "added": [
       "FR-001"

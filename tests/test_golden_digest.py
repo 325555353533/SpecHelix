@@ -60,6 +60,14 @@ def golden_tmp() -> Iterator[Path]:
         shutil.rmtree(path, ignore_errors=True)
 
 
+@pytest.fixture(autouse=True)
+def _git_isolated_environment() -> Iterator[None]:
+    """Keep every compute in this module hermetic, including post-run_case calls."""
+
+    with gf.isolated_git_environment():
+        yield
+
+
 def _diff_values(actual: Any, expected: Any, path: str) -> list[str]:
     """Return differences with a field path (case/step/field) in every item."""
 

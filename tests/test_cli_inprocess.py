@@ -393,3 +393,21 @@ def test_diagnostics_flag_detection_follows_argparse_result(
     # After "--" the token is a positional value, not the diagnostics switch.
     code, out, err = invoke(capsys, svc.root, "check", "--", "--diagnostics")
     assert "fingerprint_diagnostics" not in err
+
+
+def test_diagnostics_hint_does_not_misfire_on_positionals_or_help(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    # After "--" these tokens are positional values, and a help exit is not an error.
+    for args in (
+        ("check", "--", "--diagnostics", "extra"),
+        ("new", "--", "--diag"),
+        ("--help", "--diag"),
+    ):
+        code, out, err = invoke(capsys, svc.root, *args)
+        assert "fingerprint_diagnostics" not in err, (args, err)
+        assert "fingerprint_diagnostics" not in out
+    # A malformed command that did ask for --diag in the global position still gets it.
+    code, out, err = invoke(capsys, svc.root, "--diag", "badcmd")
+    assert code == 2
+    assert json.loads(err.splitlines()[-1])["fingerprint_diagnostics"]["compute_calls"] == 0
