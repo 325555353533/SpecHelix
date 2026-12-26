@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -671,6 +672,14 @@ def _match_long_global_option(name: str) -> str | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def _value_looks_like_option(token: str) -> bool:
+    """Approximate argparse: a lone '-' and negative numbers are values."""
+
+    if token == "-":
+        return False
+    return token.startswith("-") and not re.match(r"^-\d+(?:\.\d+)?$", token)
+
+
 def _diagnostics_request_hint(raw: Sequence[str]) -> bool:
     """Whether an invalid command line visibly asked for global --diagnostics.
 
@@ -682,10 +691,14 @@ def _diagnostics_request_hint(raw: Sequence[str]) -> bool:
     index = 0
     while index < len(raw):
         token = raw[index]
-        if token == "--" or token in _SUBCOMMAND_NAMES or token == "-h":
+        if token in ("--", "-") or token in _SUBCOMMAND_NAMES or token == "-h":
             return False
         if token == "-C":
-            if index + 1 >= len(raw) or raw[index + 1] == "--" or raw[index + 1].startswith("-"):
+            if (
+                index + 1 >= len(raw)
+                or raw[index + 1] == "--"
+                or _value_looks_like_option(raw[index + 1])
+            ):
                 return False  # argparse would report a missing value here
             index += 2
             continue
@@ -703,11 +716,17 @@ def _diagnostics_request_hint(raw: Sequence[str]) -> bool:
                 if has_value:
                     index += 1
                     continue
-                if index + 1 >= len(raw) or raw[index + 1] == "--" or raw[index + 1].startswith("-"):
+                if (
+                    index + 1 >= len(raw)
+                    or raw[index + 1] == "--"
+                    or _value_looks_like_option(raw[index + 1])
+                ):
                     return False  # argparse would report a missing value here
                 index += 2
                 continue
-            return False
+            # Unknown option: argparse can still accept a later --diagnostics.
+            index += 1
+            continue
         if token.startswith("-"):
             index += 1
             continue

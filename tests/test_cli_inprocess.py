@@ -439,3 +439,32 @@ def test_diagnostics_hint_matches_argparse_for_root_value_and_abbreviations(
         code, _out, err = run(args)
         assert code == 2, (args, err)
         assert json.loads(err.splitlines()[-1])["fingerprint_diagnostics"]["compute_calls"] == 0
+
+
+def test_diagnostics_hint_handles_single_dash_and_unknown_options(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def run(args: list[str]) -> tuple[int, str, str]:
+        try:
+            code = main(args)
+        except SystemExit as exc:
+            code = int(exc.code) if isinstance(exc.code, int) else 2
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    # argparse allows a lone '-' or a negative number as an option value, and
+    # keeps parsing after an unknown option; diagnostics was still accepted.
+    for args in (
+        ["-C", "-", "--diag", "badcmd"],
+        ["--root", "-1", "--diagnostics", "prove"],
+        ["--unknown", "--diagnostics", "prove"],
+    ):
+        code, _out, err = run(args)
+        assert code == 2, (args, err)
+        assert "fingerprint_diagnostics" in err, (args, err)
+        assert json.loads(err.splitlines()[-1])["fingerprint_diagnostics"]["compute_calls"] == 0
+
+    # A lone '-' is consumed as a positional (subcommand) token, so a later
+    # --diag is not a global option in that parse.
+    code, _out, err = run(["-", "--diag", "badcmd"])
+    assert code == 2 and "fingerprint_diagnostics" not in err
