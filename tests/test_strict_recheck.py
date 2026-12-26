@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 from conftest import cdir, populate_single, set_tasks, wrapped_gate_command
 
+from spechelix import service as service_module
 from spechelix.errors import HelixError
 from spechelix.fingerprint import fingerprint_diagnostics
 from spechelix.service import SpecHelix
@@ -208,3 +210,121 @@ def test_record_review_reports_inconsistent_gates_as_strict_error(svc: SpecHelix
             verdict="pass",
             notes="Checked the implementation and residual risks.",
         )
+
+
+def test_prove_rejects_fingerprint_drift_between_two_gate_reads(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "strict-between-fp"
+    _five_gate_light_change(svc, change_id)
+    original_prove_one = svc._prove_one
+    seen_gates: list[str] = []
+
+    def spy_prove_one(*args, **kwargs):
+        result = original_prove_one(*args, **kwargs)
+        gate = args[2]
+        seen_gates.append(gate.id)
+        if gate.id == "g1":
+            # Drift after gate 1's after-state and evidence write, before gate 2.
+            (svc.root / "app.py").write_text("drifted between gates\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(svc, "_prove_one", spy_prove_one)
+    executed: list[str] = []
+    real_run_gate = service_module._run_gate_command
+
+    def spy_run_gate(command: str, cwd: Path, timeout: int):
+        executed.append(command)
+        return real_run_gate(command, cwd, timeout)
+
+    monkeypatch.setattr(service_module, "_run_gate_command", spy_run_gate)
+    with pytest.raises(HelixError, match="Fingerprint changed between gates"):
+        svc.prove(change_id, gate_ids=["g1", "g2"])
+    assert seen_gates == ["g1"]
+    assert len(executed) == 1, "the next gate must not start after a binding drift"
+
+
+@pytest.mark.parametrize("change_report", ["replace", "delete"])
+def test_prove_rejects_report_changed_after_validation(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch, change_report: str
+) -> None:
+    change_id = "strict-report-race"
+    svc.new_change(change_id, "Report race", track="light", capabilities=["auth"], author="Alice")
+    populate_single(
+        svc,
+        change_id,
+        track="light",
+        capability="auth",
+        req_id="FR-001",
+        script="check.py",
+        script_code="print('ok')\n",
+        gate_id="g1",
+    )
+    set_tasks(svc, change_id, ("T001",))
+    report_path = cdir(svc.root, change_id) / "evidence" / "reports" / "g1.json"
+    original_validate = service_module.validate_report_bytes
+    changed = [False]
+    validated_sha = [None]
+
+    def validate_then_change(data, report_format):
+        result = original_validate(data, report_format)
+        if not changed[0]:
+            changed[0] = True
+            validated_sha[0] = hashlib.sha256(data).hexdigest()
+            if change_report == "delete":
+                report_path.unlink()
+            else:
+                report_path.write_text(
+                    json.dumps(
+                        {
+                            "schema_version": 1,
+                            "tests_run": 1,
+                            "tests_passed": 0,
+                            "tests_failed": 1,
+                            "tests_errors": 0,
+                            "tests_skipped": 0,
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+        return result
+
+    monkeypatch.setattr(service_module, "validate_report_bytes", validate_then_change)
+    result = svc.prove(change_id)
+    assert result["passed"] is False
+    item = result["results"][0]
+    assert item["passed"] is False and item["fingerprint_changed"] is True
+    record = json.loads((svc.root / item["evidence_path"]).read_text(encoding="utf-8"))
+    assert record["passed"] is False
+    if change_report == "replace":
+        assert record["report"]["sha256"] == validated_sha[0]
+        assert record["report"]["sha256"] != hashlib.sha256(report_path.read_bytes()).hexdigest()
+
+
+def test_archive_rejects_final_evaluation_using_old_evidence(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "strict-archive-old"
+    _five_gate_light_change(svc, change_id)
+    assert svc.prove(change_id)["passed"] is True
+    assert svc.check(change_id)[0].can_archive
+    original_evaluate = service_module.evaluate_change
+    calls = [0]
+    gates_dir = cdir(svc.root, change_id) / "evidence" / "gates"
+
+    def evaluate_then_drop_archive_evidence(workspace, cid, *, scope=None):
+        calls[0] += 1
+        if calls[0] == 2:
+            # Final evaluation: fresh archive evidence has disappeared, but old
+            # prove evidence remains green for the same fingerprint.
+            for path in gates_dir.rglob("*.json"):
+                if json.loads(path.read_text(encoding="utf-8")).get("purpose") == "archive":
+                    path.unlink()
+        return original_evaluate(workspace, cid, scope=scope)
+
+    monkeypatch.setattr(service_module, "evaluate_change", evaluate_then_drop_archive_evidence)
+    with pytest.raises(HelixError, match="not using the evidence produced by this rerun"):
+        svc.archive(change_id)
+    assert calls[0] == 2
+    assert not svc.ws.canonical_path("auth").exists(), "no canonical spec may be written on this refusal"
+    assert cdir(svc.root, change_id).is_dir()

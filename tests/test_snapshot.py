@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time as real_time
 from pathlib import Path
 
 import golden_fixtures as gf
@@ -10,7 +11,9 @@ from conftest import cdir, make_verified
 
 import spechelix.snapshot as snapshot_module
 from spechelix import cli
+from spechelix import service as service_module
 from spechelix.fingerprint import (
+    SourceUnstableError,
     bind_change,
     collect_source,
     compute_fingerprint,
@@ -27,9 +30,9 @@ def _install_collect_counter(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     calls = [0]
     original = snapshot_module.collect_source
 
-    def spy(root: Path):
+    def spy(root: Path, **kwargs):
         calls[0] += 1
-        return original(root)
+        return original(root, **kwargs)
 
     monkeypatch.setattr(snapshot_module, "collect_source", spy)
     return calls
@@ -67,6 +70,7 @@ def test_check_status_next_collect_source_once_for_zero_one_and_twenty(
     svc: SpecHelix,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
     calls = _install_collect_counter(monkeypatch)
 
@@ -114,6 +118,16 @@ def test_check_status_next_collect_source_once_for_zero_one_and_twenty(
     assert shared_scope.source_collections == 1
     assert shared_scope.source_requests == 20
     assert [r.to_dict() for r in shared] == [r.to_dict() for r in normal]
+
+    # A scope is single-use and bound to its own workspace; reusing it after
+    # source changes must not return the earlier green result.
+    with pytest.raises(ValueError, match="single-use"):
+        svc.check(scope=shared_scope)
+    other_root = tmp_path / "other-workspace"
+    other_root.mkdir()
+    other = SpecHelix.init(other_root, project="other", agent="generic")
+    with pytest.raises(ValueError, match="different workspace"):
+        svc.check(scope=ReadScope(other.ws, mode="strict"))
 
     # Verification-only per-change fallback restores the old 20-scan route and
     # produces the same reports.
@@ -192,3 +206,86 @@ def test_gate_change_in_one_change_does_not_stale_another(svc: SpecHelix) -> Non
     assert reports["gate-b"].verified is False
     assert "evidence-stale" in {issue.code for issue in reports["gate-b"].issues}
     assert reports["gate-b"].gate_statuses[0].state == "stale"
+
+
+def test_shared_scope_retries_once_when_a_file_vanishes_during_collection(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_verified(svc, "retry-one", track="standard", capability="auth", req_id="FR-001", author="Alice")
+    import spechelix.fingerprint as fingerprint_module
+
+    original_hash = fingerprint_module._hash_file_for_snapshot
+    raised = [0]
+
+    def flaky(path: Path):
+        if path.name == "check.py" and raised[0] == 0:
+            raised[0] += 1
+            raise SourceUnstableError("simulated vanish: check.py")
+        return original_hash(path)
+
+    monkeypatch.setattr(fingerprint_module, "_hash_file_for_snapshot", flaky)
+    scope = ReadScope(svc.ws, mode="strict")
+    reports = svc.check(scope=scope)
+    assert reports[0].verified is True
+    assert scope.source_requests == 1
+    assert scope.source_attempts == 2
+    assert scope.source_retries == 1
+    assert scope.source_collections == 1
+    assert "simulated vanish" in scope.last_retry_reason
+    assert raised[0] == 1
+
+
+def test_shared_scope_reports_reason_if_source_stays_unstable(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc.new_change("retry-two", "Retry twice", track="light", capabilities=["auth"], author="Alice")
+    (svc.root / "check.py").write_text("print('ok')\n", encoding="utf-8")
+    from spechelix import fingerprint as fingerprint_module
+
+    original_hash = fingerprint_module._hash_file_for_snapshot
+    attempts = [0]
+
+    def always_missing(path: Path):
+        if path.name == "check.py":
+            attempts[0] += 1
+            raise SourceUnstableError("vanished again: check.py")
+        return original_hash(path)
+
+    monkeypatch.setattr(fingerprint_module, "_hash_file_for_snapshot", always_missing)
+    with pytest.raises(SourceUnstableError, match="after one retry"):
+        svc.check()
+    assert attempts[0] == 2
+
+
+def test_default_check_does_not_read_timers_but_diagnostics_do(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc.new_change("timers-off", "Timers off", track="light", capabilities=["auth"], author="Alice")
+
+    class TrackingClock:
+        def __init__(self) -> None:
+            self.perf_counter_calls = 0
+            self.perf_counter_ns_calls = 0
+
+        def perf_counter(self) -> float:
+            self.perf_counter_calls += 1
+            return real_time.perf_counter()
+
+        def perf_counter_ns(self) -> int:
+            self.perf_counter_ns_calls += 1
+            return real_time.perf_counter_ns()
+
+        def __getattr__(self, name: str):
+            return getattr(real_time, name)
+
+    clock = TrackingClock()
+    monkeypatch.setattr(snapshot_module, "time", clock)
+    monkeypatch.setattr(service_module, "time", clock)
+    svc.check()
+    assert clock.perf_counter_calls == 0
+    assert clock.perf_counter_ns_calls == 0
+
+    with fingerprint_diagnostics() as diag:
+        svc.check()
+    assert clock.perf_counter_ns_calls >= 1
+    assert "total" in diag.timings_ms

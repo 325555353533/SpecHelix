@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .errors import HelixError
 from .models import ChangeManifest
 
 FINGERPRINT_SCHEMA_VERSION = 2
@@ -52,6 +53,13 @@ _EXCLUDED_DIRS = {
 }
 _EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
 _GIT_TIMEOUT = 20
+
+
+class SourceUnstableError(HelixError):
+    """A source file vanished after enumeration; a shared snapshot must retry."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, exit_code=1)
 
 
 @dataclass(slots=True)
@@ -97,6 +105,12 @@ def fingerprint_diagnostics() -> Iterator[FingerprintDiagnostics]:
         yield diagnostics
     finally:
         _FINGERPRINT_DIAGNOSTICS.reset(token)
+
+
+def fingerprint_diagnostics_active() -> bool:
+    """Whether the current context has an active diagnostics collector."""
+
+    return _FINGERPRINT_DIAGNOSTICS.get() is not None
 
 
 def _add_timing(diagnostics: FingerprintDiagnostics | None, stage: str, started_ns: int) -> None:
@@ -276,6 +290,17 @@ def _list_source_files_with_git(root: Path, is_git_repo: bool) -> list[str]:
 
 
 def _hash_file_for_fingerprint(path: Path) -> str:
+    """Hash one source file (public compatibility: a missing path hashes as missing)."""
+
+    try:
+        return _hash_file_for_snapshot(path)
+    except SourceUnstableError:
+        return hashlib.sha256(b"missing").hexdigest()
+
+
+def _hash_file_for_snapshot(path: Path) -> str:
+    """Hash one source file, signalling FileNotFoundError after enumeration."""
+
     digest = hashlib.sha256()
     if path.is_symlink():
         digest.update(b"symlink\0")
@@ -285,8 +310,8 @@ def _hash_file_for_fingerprint(path: Path) -> str:
         with path.open("rb") as handle:
             for chunk in iter(lambda: handle.read(1024 * 128), b""):
                 digest.update(chunk)
-    except FileNotFoundError:
-        digest.update(b"missing")
+    except FileNotFoundError as exc:
+        raise SourceUnstableError(f"source file vanished during collection: {path}") from exc
     return digest.hexdigest()
 
 
@@ -360,8 +385,14 @@ def _file_sha(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def collect_source(root: Path) -> SourceSnapshot:
-    """Collect the source tree once: paths, code digest and Git audit context."""
+def collect_source(root: Path, *, strict_unstable: bool = False) -> SourceSnapshot:
+    """Collect the source tree once: paths, code digest and Git audit context.
+
+    ``strict_unstable=True`` is used by the shared read scope: a file that
+    vanishes after enumeration raises ``SourceUnstableError`` so the operation
+    can discard and retry the whole snapshot.  The default keeps the old public
+    rule where a missing file hashes as the literal ``missing``.
+    """
 
     root = root.resolve()
     diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
@@ -372,10 +403,11 @@ def collect_source(root: Path) -> SourceSnapshot:
 
     hash_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
     digest = hashlib.sha256()
+    hash_file = _hash_file_for_snapshot if strict_unstable else _hash_file_for_fingerprint
     for rel in paths:
         digest.update(rel.encode("utf-8", errors="surrogateescape"))
         digest.update(b"\0")
-        digest.update(_hash_file_for_fingerprint(root / rel).encode("ascii"))
+        digest.update(hash_file(root / rel).encode("ascii"))
         digest.update(b"\0")
     _add_timing(diagnostics, "content_hash", hash_started_ns)
 

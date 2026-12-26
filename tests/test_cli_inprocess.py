@@ -468,3 +468,35 @@ def test_diagnostics_hint_handles_single_dash_and_unknown_options(
     # --diag is not a global option in that parse.
     code, _out, err = run(["-", "--diag", "badcmd"])
     assert code == 2 and "fingerprint_diagnostics" not in err
+
+
+def test_diagnostics_uses_the_real_argparse_namespace_on_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The parser's partial Namespace, not an argv re-scan, decides the hint."""
+
+    def run(args: list[str]) -> tuple[int, str, str]:
+        try:
+            code = main(args)
+        except SystemExit as exc:
+            code = int(exc.code) if isinstance(exc.code, int) else 2
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    for args in (
+        ["-1", "--diag", "badcmd"],
+        ["-.5", "--diag", "badcmd"],
+        ["-h=bad", "--diag", "badcmd"],
+    ):
+        code, _out, err = run(args)
+        assert code == 2, (args, err)
+        assert "fingerprint_diagnostics" not in err, (args, err)
+
+    for args in (
+        ["--root", "-.5", "--diag", "prove"],
+        ["-C", "-.5", "--diag", "badcmd"],
+    ):
+        code, _out, err = run(args)
+        assert code == 2, (args, err)
+        assert "fingerprint_diagnostics" in err, (args, err)
+        assert json.loads(err.splitlines()[-1])["fingerprint_diagnostics"]["compute_calls"] == 0

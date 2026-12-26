@@ -80,11 +80,19 @@ def green_result(counts: CheckCounts | None, error: str | None = None) -> tuple[
 
 
 def _load_spechelix_json(path: Path) -> tuple[CheckCounts | None, str | None]:
+    """Path-based compatibility wrapper; reads the bytes exactly once."""
+
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None, "structured result report was not written"
-    except (OSError, json.JSONDecodeError) as exc:
+        data = path.read_bytes()
+    except OSError as exc:
+        return None, f"structured result report cannot be parsed: {exc}"
+    return _load_spechelix_json_bytes(data)
+
+
+def _load_spechelix_json_bytes(data: bytes) -> tuple[CheckCounts | None, str | None]:
+    try:
+        raw = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         return None, f"structured result report cannot be parsed: {exc}"
     if not isinstance(raw, dict):
         return None, "structured result report must be a JSON object"
@@ -100,13 +108,20 @@ def _load_spechelix_json(path: Path) -> tuple[CheckCounts | None, str | None]:
 
 
 def _load_junit_xml(path: Path) -> tuple[CheckCounts | None, str | None]:
-    if not path.is_file():
-        return None, "JUnit XML report was not written"
+    """Path-based compatibility wrapper; reads the bytes exactly once."""
+
     try:
-        tree = ET.parse(path)
-    except (OSError, ET.ParseError) as exc:
+        data = path.read_bytes()
+    except OSError as exc:
         return None, f"JUnit XML report cannot be parsed: {exc}"
-    root = tree.getroot()
+    return _load_junit_xml_bytes(data)
+
+
+def _load_junit_xml_bytes(data: bytes) -> tuple[CheckCounts | None, str | None]:
+    try:
+        root = ET.fromstring(data)
+    except (ET.ParseError, ValueError) as exc:
+        return None, f"JUnit XML report cannot be parsed: {exc}"
     root_name = _local_name(root.tag)
     if root_name == "testsuite":
         suites = [root]
@@ -253,18 +268,40 @@ def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].lower()
 
 
-def validate_report_file(path: Path, report_format: str) -> tuple[CheckCounts | None, str | None]:
-    """Parse *path* according to *report_format* and validate counts."""
+def validate_report_bytes(
+    data: bytes | None, report_format: str
+) -> tuple[CheckCounts | None, str | None]:
+    """Parse one already-read report byte string and validate its counts."""
 
     if report_format not in REPORT_FORMATS:
         return None, f"unsupported report format: {report_format}"
-    if not path.is_file():
+    if data is None:
         if report_format == "junit-xml":
             return None, "JUnit XML report was not written"
         return None, "structured result report was not written"
     if report_format == "spechelix-json":
-        return _load_spechelix_json(path)
-    return _load_junit_xml(path)
+        return _load_spechelix_json_bytes(data)
+    return _load_junit_xml_bytes(data)
+
+
+def validate_report_file(path: Path, report_format: str) -> tuple[CheckCounts | None, str | None]:
+    """Parse *path* according to *report_format* and validate counts.
+
+    The file bytes are read once, then the same bytes are parsed and hashed by
+    callers (see ``validate_report_bytes``), so a concurrent replacement cannot
+    mix validation of one version with the digest of another.
+    """
+
+    if report_format not in REPORT_FORMATS:
+        return None, f"unsupported report format: {report_format}"
+    if not path.is_file():
+        return validate_report_bytes(None, report_format)
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        label = "JUnit XML" if report_format == "junit-xml" else "structured result"
+        return None, f"{label} report cannot be parsed: {exc}"
+    return validate_report_bytes(data, report_format)
 
 
 def result_is_green(counts: Any) -> tuple[bool, str | None]:

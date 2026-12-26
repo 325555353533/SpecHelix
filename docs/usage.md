@@ -168,13 +168,14 @@ The system MUST reject session tokens after their expiry time.
 `spechelix --diagnostics <command> …` 开启一次指纹观测（全局旗标放在子命令之前）。不加该旗标时不读计时器、不输出、返回值与 JSON 均不变。开启后在 stderr 追加一行 JSON：
 
 ```text
-{"fingerprint_diagnostics": {"compute_calls": 1, "git_subprocess_count": 6, "git_subcommands": {"branch": 1, "head": 1, "ls_files": 1, "status": 1, "top_level_probe": 2}, "timings_ms": {"enumerate": 12.3, "content_hash": 4.5, "binding": 0.8, "git_audit": 9.1, "total": 28.4}, "timings_note": "stage timings overlap and must not be added"}}
+{"fingerprint_diagnostics": {"compute_calls": 1, "git_subprocess_count": 5, "git_subcommands": {"branch": 1, "head": 1, "ls_files": 1, "status": 1, "top_level_probe": 1}, "timings_ms": {"enumerate": 12.3, "content_hash": 4.5, "binding": 0.8, "git_audit": 9.1, "total": 28.4}, "timings_note": "stage timings overlap and must not be added"}}
 ```
 
 - `git_subcommands` 按类别计数：`top_level_probe`、`ls_files`、`head`、`branch`、`status`、`other`；只记类别与次数，不记原始命令、环境或文件内容。
 - `timings_ms` 是各阶段累计毫秒。阶段之间存在包含关系（`total` 包含其他阶段，`enumerate` 与 `content_hash` 分别计时），**不可相加**。
 - 正常路径 stderr 只有这一行；错误路径保留既有错误文字与退出码，最后一行仍是诊断 JSON；stdout 的 `--json` 仍可独立解析。
 - Python API：`with fingerprint_diagnostics() as diag:` 后用 `diag.to_dict()` 读取；嵌套上下文、异常与下一次调用互不串数据。
+- PR-02 后，同一查询共享一次源树采集与 Git 顶层探测（`top_level_probe` 1 次、总 Git 子进程 5 次）。默认关闭时新路径也不读取计时器；`ReadScope(measure_timing=True)` 仅用于显式测量脚本。
 - 诊断只帮助定位（例如 10k 文件 p95 的耗时在枚举或 Git 子进程），不是性能验收的唯一证据，也不改变 `digest`/`code_digest` 的语义。
 
 ### JSON 输出速览
@@ -201,7 +202,7 @@ The system MUST reject session tokens after their expiry time.
 - 评审结论为 `changes-requested` 时不要试图让另一个评审人的 pass 覆盖；必须由提出者重审并记录 pass。`review` 拒绝作者自评（按 trim + 大小写不敏感比较）；手写 JSON 绕过 CLI 同样会被 `check` 拒绝。
 - **结构化 findings（v0.3）**：评审人用 `--finding F1:blocker:summary` 提出问题，严重度为 `blocker|major|minor`。`pass` 记录不得新提 blocker/major；`changes-requested` 可提任意。未关闭的 blocker/major 跨指纹保留并阻断归档；任何其他评审人的 fresh pass 都不能清除。只有**原评审人**（trim+casefold）可以在**后续记录**中用 `--resolve F1` 关闭，且该记录必须位于与原提出不同的指纹（在改动并重新证明之后）。同一指纹关闭会报错；未知/重复/非原评审人 resolve 也会报错。open minor 只形成 warning（`--strict` 下失败），不阻断归档。finding ID 在变更内唯一（`F1`…），旧记录没有 findings 字段视为空。
 - **Deep 双评审人**：deep 两种模式的有效 fresh pass 必须来自不同归一化 reviewer 名；同一人（含大小写/空白变体）两条 pass 仍报 `dual-mode-reviewer-separation`。这只是归因约束，不认证身份；单评审人团队无法完成 deep。
-- `prove` 运行期间源码/工件被修改（哈希变化）则该门直接失败，即使退出码为 0。
+- `prove` 运行期间源码/工件被修改（哈希变化）则该门直接失败，即使退出码为 0。PR-03 起每个门禁开始前与报告校验后都独立重读 manifest/gates 并重算指纹；门禁中改 track、baseline、规格或 gates 也会失败；门禁间指纹漂移则不启动下一门禁。
 - 本地证据文件是普通 JSON + 哈希，可以手工改；**这不是抗恶意公证**。请用分支保护与 CI 中重新运行 `spechelix check`/`prove` 建立组织信任锚。
 
 ## 7. 并发、rebase 与失败恢复

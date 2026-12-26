@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -661,79 +660,6 @@ def _emit_diagnostics(diagnostics: Any) -> None:
     print(json.dumps(payload, ensure_ascii=True, sort_keys=True), file=sys.stderr)
 
 
-_SUBCOMMAND_NAMES = frozenset(
-    {"init", "new", "status", "next", "check", "prove", "review", "task", "trace", "archive", "rebase", "retrack", "doctor"}
-)
-_LONG_GLOBAL_OPTIONS = ("--help", "--version", "--root", "--diagnostics")
-
-
-def _match_long_global_option(name: str) -> str | None:
-    matches = [option for option in _LONG_GLOBAL_OPTIONS if option.startswith(name)]
-    return matches[0] if len(matches) == 1 else None
-
-
-def _value_looks_like_option(token: str) -> bool:
-    """Approximate argparse: a lone '-' and negative numbers are values."""
-
-    if token == "-":
-        return False
-    return token.startswith("-") and not re.match(r"^-\d+(?:\.\d+)?$", token)
-
-
-def _diagnostics_request_hint(raw: Sequence[str]) -> bool:
-    """Whether an invalid command line visibly asked for global --diagnostics.
-
-    Only tokens in the global-option position (before the subcommand and
-    before ``--``) count.  Help/version exits are handled separately via the
-    SystemExit code and never emit a diagnostics line.
-    """
-
-    index = 0
-    while index < len(raw):
-        token = raw[index]
-        if token in ("--", "-") or token in _SUBCOMMAND_NAMES or token == "-h":
-            return False
-        if token == "-C":
-            if (
-                index + 1 >= len(raw)
-                or raw[index + 1] == "--"
-                or _value_looks_like_option(raw[index + 1])
-            ):
-                return False  # argparse would report a missing value here
-            index += 2
-            continue
-        if token.startswith("-C") and len(token) > 2:
-            index += 1
-            continue
-        if token.startswith("--"):
-            name, has_value, _ = token.partition("=")
-            option = _match_long_global_option(name)
-            if option in ("--help", "--version"):
-                return False
-            if option == "--diagnostics":
-                return not has_value
-            if option == "--root":
-                if has_value:
-                    index += 1
-                    continue
-                if (
-                    index + 1 >= len(raw)
-                    or raw[index + 1] == "--"
-                    or _value_looks_like_option(raw[index + 1])
-                ):
-                    return False  # argparse would report a missing value here
-                index += 2
-                continue
-            # Unknown option: argparse can still accept a later --diagnostics.
-            index += 1
-            continue
-        if token.startswith("-"):
-            index += 1
-            continue
-        return False
-    return False
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -742,12 +668,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 reconfigure(errors="replace")
     parser = build_parser()
     raw = list(argv) if argv is not None else sys.argv[1:]
+    # argparse mutates this namespace while parsing. On a parse error it
+    # contains exactly the global options argparse had accepted before the
+    # error (e.g. diagnostics=True), so no second argv parser is needed.
+    parsed_namespace = argparse.Namespace()
     try:
-        args = parser.parse_args(raw)
+        args = parser.parse_args(raw, namespace=parsed_namespace)
     except SystemExit as exc:
         # Only a real error exit (not --help/--version) can precede a
-        # diagnostics line, and only when the hint was in global-option position.
-        if getattr(exc, "code", None) not in (0, None) and _diagnostics_request_hint(raw):
+        # diagnostics line, and only when argparse had accepted the option.
+        if getattr(exc, "code", None) not in (0, None) and getattr(
+            parsed_namespace, "diagnostics", False
+        ):
             with fingerprint_diagnostics() as diagnostics:
                 _emit_diagnostics(diagnostics)
         raise

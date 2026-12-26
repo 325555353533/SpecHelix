@@ -29,7 +29,13 @@ from .findings import (
     normalize_new_findings,
     normalize_resolves,
 )
-from .fingerprint import POLICY_VERSION, Fingerprint, compute_fingerprint, record_diagnostic_timing
+from .fingerprint import (
+    POLICY_VERSION,
+    Fingerprint,
+    compute_fingerprint,
+    fingerprint_diagnostics_active,
+    record_diagnostic_timing,
+)
 from .models import (
     REVIEW_MODES,
     VERDICTS,
@@ -38,7 +44,11 @@ from .models import (
     Gate,
 )
 from .policy import TRACK_RANK, validate_track_history
-from .reporting import green_result, result_is_green, validate_report_file
+from .reporting import (
+    green_result,
+    result_is_green,
+    validate_report_bytes,
+)
 from .snapshot import ReadScope
 from .specs import (
     CanonicalSpec,
@@ -414,9 +424,13 @@ class SpecHelix:
         if not ids:
             return []
         read_scope = scope if scope is not None else ReadScope(self.ws, mode="strict")
-        started_ns = time.perf_counter_ns()
+        # A caller-provided scope is single-use and bound to this workspace.
+        read_scope.claim(self.ws)
+        diagnostics_active = fingerprint_diagnostics_active()
+        started_ns = time.perf_counter_ns() if diagnostics_active else 0
         reports = [evaluate_change(self.ws, cid, scope=read_scope) for cid in ids]
-        record_diagnostic_timing("total", started_ns)
+        if diagnostics_active:
+            record_diagnostic_timing("total", started_ns)
         return reports
 
     def status(self) -> dict[str, Any]:
@@ -1021,9 +1035,19 @@ class SpecHelix:
             selected=tuple(selected),
         )
         results: list[dict[str, Any]] = []
+        baseline_fingerprint: str | None = None
         for gate in selected:
             effective_timeout = timeout if timeout is not None else gate.timeout
-            result = self._prove_one(cdir, plan, gate, effective_timeout, purpose=purpose)
+            result = self._prove_one(
+                cdir,
+                plan,
+                gate,
+                effective_timeout,
+                purpose=purpose,
+                expected_fingerprint=baseline_fingerprint,
+            )
+            if baseline_fingerprint is None:
+                baseline_fingerprint = result["fingerprint"]
             stop_remaining = bool(result.pop("_stop_remaining", False))
             results.append(result)
             if stop_remaining:
@@ -1043,11 +1067,16 @@ class SpecHelix:
         timeout: int,
         *,
         purpose: str = "prove",
+        expected_fingerprint: str | None = None,
     ) -> dict[str, Any]:
         before_state = self._strict_change_state(cdir)
         if not plan.matches(before_state):
             raise HelixError(
                 f"Gate plan changed before gate '{gate.id}' started; refusing to reuse stale configuration."
+            )
+        if expected_fingerprint is not None and before_state.fingerprint.digest != expected_fingerprint:
+            raise HelixError(
+                f"Fingerprint changed between gates before gate '{gate.id}' started; refusing to continue with a different binding baseline."
             )
         before = before_state.fingerprint
         manifest = before_state.manifest
@@ -1105,9 +1134,13 @@ class SpecHelix:
                 stderr_bytes = (stderr_bytes + b"\n" + timed_out_message.encode("utf-8")).strip()
             duration_ms = int((time.monotonic() - started_monotonic) * 1000)
 
-            counts, result_error = validate_report_file(report_path, gate.report_format)
+            try:
+                report_bytes: bytes | None = report_path.read_bytes()
+            except FileNotFoundError:
+                report_bytes = None
+            report_sha = _sha256_bytes(report_bytes) if report_bytes is not None else None
+            counts, result_error = validate_report_bytes(report_bytes, gate.report_format)
             result_ok, result_error = green_result(counts, result_error)
-            report_sha = _sha256_bytes(report_path.read_bytes()) if report_path.is_file() else None
         except Exception as exc:
             # A launch/report-validation error is a failed gate, not a reason to
             # skip the mandatory after-state verification.
@@ -1124,9 +1157,16 @@ class SpecHelix:
         after_fp = after_state.fingerprint if after_state is not None else None
         fingerprint_changed = after_fp is None or before.digest != after_fp.digest
         config_changed = after_state is None or not plan.matches(after_state)
+        # Re-read the report bytes after the after-state strict read. If the
+        # report changed between validation and digesting, this gate is invalid.
+        try:
+            report_after_sha = _sha256_bytes(report_path.read_bytes())
+        except OSError:
+            report_after_sha = None
+        report_changed = report_after_sha != report_sha
         # Keep the v0.4 evidence key set stable: config/plan drift is reported
         # through the existing fingerprint_changed flag, not a new field.
-        input_state_changed = fingerprint_changed or config_changed
+        input_state_changed = fingerprint_changed or config_changed or report_changed
         passed = (
             returncode == 0
             and not timed_out
@@ -1135,6 +1175,7 @@ class SpecHelix:
             and outcome.launch_error is None
             and result_ok
             and unexpected is None
+            and report_sha is not None
         )
 
         stdout_text = stdout_bytes.decode("utf-8", errors="replace")
@@ -1246,6 +1287,45 @@ class SpecHelix:
         if not rerun["passed"] or not report.can_archive or report.errors:
             raise ArchiveBlockedError(change_id, report)
 
+        # The final evaluation must use exactly the evidence produced by this
+        # rerun. Otherwise deleting the fresh evidence (or restoring an older
+        # gates definition) could make the archive pass on stale green proof.
+        final_statuses = {status.id: status for status in report.gate_statuses}
+        rerun_results = rerun["results"]
+        rerun_ids = [item["gate"] for item in rerun_results]
+        configured_ids = [gate.id for gate in report.gates]
+        if (
+            len(final_statuses) != len(report.gate_statuses)
+            or rerun_ids != configured_ids
+            or len(rerun_results) != len(report.gates)
+            or set(final_statuses) != set(configured_ids)
+        ):
+            raise HelixError(
+                "Cannot archive: final gate evaluation does not match the gates re-verified by this run.",
+                exit_code=1,
+            )
+        for item in rerun_results:
+            status = final_statuses.get(item["gate"])
+            expected_rel = item["evidence_path"].removeprefix(
+                f".spechelix/changes/{change_id}/"
+            )
+            if (
+                item.get("passed") is not True
+                or status is None
+                or status.state != "passed"
+                or status.evidence_path != expected_rel
+                or status.recorded_at != item.get("recorded_at")
+            ):
+                raise HelixError(
+                    f"Cannot archive: final evaluation for gate '{item['gate']}' is not using the evidence produced by this rerun.",
+                    exit_code=1,
+                )
+        if len({item["fingerprint"] for item in rerun_results}) != 1:
+            raise HelixError(
+                "Cannot archive: re-verification results do not share one binding fingerprint.",
+                exit_code=1,
+            )
+
         manifest = self.ws.read_manifest(cdir)
 
         # Snapshot canonical specs once. Merge, specs_before and the pre-write CAS
@@ -1323,6 +1403,15 @@ class SpecHelix:
             raise HelixError(f"Archive destination already exists: {final_dir}", exit_code=1)
 
         artifacts = _dir_hashes(cdir)
+        reverified_evidences = [
+            item["evidence_path"].removeprefix(f".spechelix/changes/{change_id}/")
+            for item in rerun["results"]
+        ]
+        if any(path not in artifacts for path in reverified_evidences):
+            raise HelixError(
+                "Cannot archive: re-verification evidence is missing from the artifact snapshot.",
+                exit_code=1,
+            )
         evidence_artifacts = {
             rel: digest for rel, digest in artifacts.items() if rel.startswith("evidence/")
         }
