@@ -663,6 +663,12 @@ def _emit_diagnostics(diagnostics: Any) -> None:
 _SUBCOMMAND_NAMES = frozenset(
     {"init", "new", "status", "next", "check", "prove", "review", "task", "trace", "archive", "rebase", "retrack", "doctor"}
 )
+_LONG_GLOBAL_OPTIONS = ("--help", "--version", "--root", "--diagnostics")
+
+
+def _match_long_global_option(name: str) -> str | None:
+    matches = [option for option in _LONG_GLOBAL_OPTIONS if option.startswith(name)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _diagnostics_request_hint(raw: Sequence[str]) -> bool:
@@ -676,16 +682,32 @@ def _diagnostics_request_hint(raw: Sequence[str]) -> bool:
     index = 0
     while index < len(raw):
         token = raw[index]
-        if token == "--" or token in _SUBCOMMAND_NAMES or token in ("-h", "--help", "--version"):
+        if token == "--" or token in _SUBCOMMAND_NAMES or token == "-h":
             return False
-        if token in ("-C", "--root"):
+        if token == "-C":
+            if index + 1 >= len(raw) or raw[index + 1] == "--" or raw[index + 1].startswith("-"):
+                return False  # argparse would report a missing value here
             index += 2
             continue
-        if token.startswith("--root=") or (token.startswith("-C") and len(token) > 2):
+        if token.startswith("-C") and len(token) > 2:
             index += 1
             continue
-        if token.startswith("--") and len(token) > 2 and "--diagnostics".startswith(token):
-            return True
+        if token.startswith("--"):
+            name, has_value, _ = token.partition("=")
+            option = _match_long_global_option(name)
+            if option in ("--help", "--version"):
+                return False
+            if option == "--diagnostics":
+                return not has_value
+            if option == "--root":
+                if has_value:
+                    index += 1
+                    continue
+                if index + 1 >= len(raw) or raw[index + 1] == "--" or raw[index + 1].startswith("-"):
+                    return False  # argparse would report a missing value here
+                index += 2
+                continue
+            return False
         if token.startswith("-"):
             index += 1
             continue

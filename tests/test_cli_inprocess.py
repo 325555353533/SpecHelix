@@ -411,3 +411,31 @@ def test_diagnostics_hint_does_not_misfire_on_positionals_or_help(
     code, out, err = invoke(capsys, svc.root, "--diag", "badcmd")
     assert code == 2
     assert json.loads(err.splitlines()[-1])["fingerprint_diagnostics"]["compute_calls"] == 0
+
+
+def test_diagnostics_hint_matches_argparse_for_root_value_and_abbreviations(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def run(args: list[str]) -> tuple[int, str, str]:
+        try:
+            code = main(args)
+        except SystemExit as exc:
+            code = int(exc.code) if isinstance(exc.code, int) else 2
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    # A separator can never supply the value of a global option: argparse
+    # reports "expected one argument" before it would see --diag.
+    for args in (["-C", "--", "--diag"], ["--root", "--", "--diagnostics"]):
+        code, _out, err = run(args)
+        assert code == 2 and "fingerprint_diagnostics" not in err, (args, err)
+
+    # Unambiguous --root abbreviations are valid global options for argparse.
+    for args in (
+        ["--ro", ".", "--diag", "badcmd"],
+        ["--r", ".", "--diagnostics", "prove"],
+        ["--root", ".", "--diagnostics", "prove"],
+    ):
+        code, _out, err = run(args)
+        assert code == 2, (args, err)
+        assert json.loads(err.splitlines()[-1])["fingerprint_diagnostics"]["compute_calls"] == 0
