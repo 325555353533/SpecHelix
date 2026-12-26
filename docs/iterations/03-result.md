@@ -1,6 +1,6 @@
 # 迭代三结果：修复复评阻断与发布收口（v0.4.0）
 
-> 状态：**实现与主控自测完成；最终复评第一轮未通过（A=74.1，G5 未过：I10；M6/M7 次要）**。I10/M6/M7 已修复并送 red-team 重评；最终验收状态以重评报告为准。本文件只记录改动、自测证据与反思，**不自判通过验收**。  
+> 状态：**实现与主控自测完成；最终复评第一轮未通过（A=74.1，G5 未过：I10；M6/M7 次要）；I10/M6/M7 修复后，red-team 最终重评（对象 `05b767d`）判定通过最终验收（A=74.1±4.5，G1–G5 全过，I10 关闭）**。本文件记录改动、自测证据与反思；验收结论来自独立红队重评报告，不是主控自判，也不等于世界级或外部认证。  
 > 起点：main `11dfae7`（含 v0.3.0 `784f686` 与迭代一/二红队报告）；实现于分支 `iter3` 工作树，合并提交见最终 `git log`。
 
 ## 1. 输入与取舍
@@ -84,7 +84,7 @@
 
 新增/更新测试重点：
 
-- B5：真实 v0.2 fixture 完整 doctor 通过（warning/字段/path 归一化）；新格式加 generator_version 仍拒；根相对路径仅 legacy 允许。
+- B5：真实 v0.2 fixture 完整 doctor 通过（warning/字段/path 归一化）；当前格式只加 generator_version、只改根相对路径或任意非 0.2.x generator+根相对均拒；仅 `generator_version:0.2.<digits>` 且全部 reverify 路径根相对同时成立才进入 legacy（I10 反例测试）；无签名全权重标记完整旧版形状属已披露边界。
 - I5b：新增 6 类容器/汇总攻击全拒；合法多 suite/root 汇总一致/properties 通过。
 - I8：语义反转 + 纯文案澄清均 track-too-low、规范不变；light ADDED 仍通过（既有测试）。
 - I9：缺 at/reason/空白 by → track-history-invalid；新 retrack 记录 by/at/reason。
@@ -107,7 +107,9 @@
 - 报告：`research/evaluation/final-red-team-review.md`（SHA256 前缀 `5034ce56e9fe5e30`）、`final-scorecard.json`（前缀 `3972e9c8daf65a48`）。
 - 本轮**已确认关闭/通过**：B5 原问题（真实 v0.2 与 v0.3、v0.1 归档均可通过，独立自建旧归档并通过，只读）；I5b 全拒且合法 pytest JUnit 通过；I8 light 只能 ADDED（语义反转与纯文案 MODIFIED 均 track-too-low、规范字节不变；ADDED 通过）；I9 缺 at/reason/空 by 被拒；M4 600 秒成对篡改检出；B1–B4、I1–I7、M1/M2、findings/deep/retrack/v0.1 兼容无回退；`doctor.compatibility` 只读且语义正确；135 主测试 + 5 文档契约通过（独立隔离 TEMP/干净导出），ruff/build/wheel smoke/LedgerLite 通过。
 
-### 5.2 I10/M6/M7 修复后送重评（待回填）
+### 5.2 最终重评（对象 `05b767d`，父 `ce6ae6b`）：**通过最终验收**
 
 - 已修：legacy v0.2 判定要求 `generator_version=0.2.<digits>` 且全部 reverify 路径根相对同时成立；新增 `test_current_archive_cannot_self_declare_itself_legacy_v02` 反例与真实 v0.2 fixture 正例；`retracked.at` 改为 ISO-8601 解析校验并补 `not-a-time`/`x` 反例；文档说明覆盖率运行值小幅波动与无签名全权重标记边界。
-- 重评报告（待 red-team 出具）：`research/evaluation/final-red-team-rereview.md`、`final-rereview-scorecard.json`。**在重评报告明确通过前，本文件与 README/最终报告均不得表述为“验收通过”。**
+- red-team 重评结论：**通过最终验收**。实现级 **A=74.1±4.5**（R=76.6，区间 [69.6,78.6]）；较迭代二 +2.9、较首版 +8.3，达到 A≥70/净升≥8；**G1–G5 全部复跑通过**。I10 重放全部反例通过：只加 generator_version、只改根相对、任意非 0.2 generator+根相对、0.2.x 但路径不变均 doctor `ok=false`；真实 v0.2 fixture 与独立自建真实 v0.2、真实 v0.3、v0.1 LedgerLite 均通过；完整旧版形状（0.2.x + 全部根相对）仅在已披露的全权重写边界内通过。M6：`at="not-a-time"/"x"` 被拒，合法 ISO 通过；M7：独立隔离 TEMP 主套件 **136 passed / 86.68%**，提交日志 **136 passed / 86.64%**，文档明确 86.6%–86.7% 波动；clean `git archive 05b767d`（无 dist）docs contract **5 passed**，合计 **141**；ruff/clean build/fresh venv wheel smoke/LedgerLite 均通过；旧 B1–B5、I1–I9、findings/deep/light/retrack/v0.1 兼容无回退。
+- 报告：`research/evaluation/final-red-team-rereview.md`（SHA256 前缀 `502ad52d8e0c8599`）、`final-rereview-scorecard.json`（前缀 `6f5c182e8e7d86cd`）。第一轮报告 `final-red-team-review.md`/`final-scorecard.json` 原样保留。
+- **残余边界（不阻断验收，已披露）**：M4b 300s 时间绑定容差（+60s 成对位移仍通过；600s/-60s 检出）；无签名全权重标记（0.2.x generator + 全部根相对完整旧版形状）；本地归因身份；无 RED→GREEN/变异探针/oracle 冻结/flaky 未验/自动迁移/撤回/断电 WAL/签名/导入器/导出/UI/自动语义分类；仅 Windows 3.12 本地实测、远端 CI 未运行、OS 级/跨平台/跨主机/NFS/大仓未测；无外部采用、第三方或独立人类审计（红队是独立智能体，不是独立人类）。验收通过 ≠“世界级/行业第一”。

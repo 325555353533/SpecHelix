@@ -23,7 +23,7 @@
 
 - 无 RED→GREEN 同 oracle、撤实现反证、变异探针、oracle/测试冻结签核；无自动 schema 迁移器/断电 WAL/身份签名/上游导入器/`withdraw`/UI/语义风险分类器。
 - 评审人/finding owner/deep 分离仍是本地归因字符串；全仓写权限者可一致重写本地证据。仅 Windows + Python 3.12 本地实测，远端 CI 与 Linux/macOS 未验证。
-- light ADDED 初始误选仍由作者/组织流程负责；最终独立复评结论以最新红队报告为准。
+- light ADDED 初始误选仍由作者/组织流程负责；最终重评（对象 `05b767d`）判定通过最终验收（A=74.1±4.5，G1–G5 全过，I10 关闭）；首版/迭代一/迭代二/最终第一轮未通过记录保留，残余边界见 `research/evaluation/final-red-team-rereview.md`。
 
 ## [0.3.0] — 2026-12-26（迭代二：让评审发现与轨道约束闭环）
 

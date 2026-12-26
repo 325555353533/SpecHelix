@@ -114,4 +114,4 @@
 
 - 上述 B5/I5b/I8/I9/M4 已修复并补测试；另完成 doctor 只读 `compatibility` 体检、发布证据索引、ROADMAP、贡献者记录与最终报告。详见 `docs/iterations/03-brainstorm.md`、`03-result.md` 与 `research/evaluation/iteration3-red-team-review.md`（如由 red-team 另出）。
 - 迭代二留下的 RED→GREEN 同 oracle、撤实现反证、变异探针、oracle 冻结、自动迁移器、身份签名、导入器/UI 等仍**未实现**，只进入 ROADMAP 的进入条件，不进入验证声明。
-- **独立复评尚未对 v0.4.0 给出通过结论前，本文件与 README 均不得写“验收通过”。**
+- v0.4.0 最终独立复评：第一轮未通过（A=74.1，G5 未过：I10）；I10/M6/M7 修复后，red-team 最终重评（对象 `05b767d`）判定**通过最终验收**（A=74.1±4.5，G1–G5 全过，I10 关闭）。报告：`research/evaluation/final-red-team-review.md`、`final-red-team-rereview.md`。迭代二本身的历史判定仍为“未通过”，不因后续修复改写。
