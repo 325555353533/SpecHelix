@@ -11,7 +11,7 @@
   },
   "mode": "independent",
   "notes": "Checked every acceptance criterion, reviewed the diff, and inspected fresh evidence. Residual risk: test oracle is limited to the stated scenarios.",
-  "recorded_at": "2026-12-26T12:54:24.137581Z",
+  "recorded_at": "2026-12-26T13:11:59.235169Z",
   "resolves": [],
   "reviewer": "Independent Reviewer",
   "schema_version": 1,

@@ -5,7 +5,7 @@
   "change_id": "v03-change",
   "code_digest": "53627a60ecdc3a9aa0d529a55c2d767016671cd5b984d21b580d6c4124d75f24",
   "command": "python _run_test_gate.py check.py .spechelix/changes/v03-change/evidence/reports/tests.json",
-  "duration_ms": 156,
+  "duration_ms": 219,
   "exit_code": 0,
   "fingerprint": "2e8c69d5377a78d9dd4b733be0a05312834a439af712355122022d3306ea2447",
   "fingerprint_after": "2e8c69d5377a78d9dd4b733be0a05312834a439af712355122022d3306ea2447",
@@ -33,7 +33,7 @@
   "passed": true,
   "policy_version": 2,
   "purpose": "archive",
-  "recorded_at": "2026-12-26T12:54:25.077396Z",
+  "recorded_at": "2026-12-26T13:12:00.514263Z",
   "report": {
     "format": "spechelix-json",
     "path": "evidence/reports/tests.json",
@@ -49,7 +49,7 @@
   "result_error": null,
   "result_ok": true,
   "schema_version": 1,
-  "started_at": "2026-12-26T12:54:25.077396Z",
+  "started_at": "2026-12-26T13:12:00.514263Z",
   "timed_out": false,
   "timeout_seconds": 300,
   "track": "standard"

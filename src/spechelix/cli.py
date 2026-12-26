@@ -668,17 +668,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 reconfigure(errors="replace")
     parser = build_parser()
     raw = list(argv) if argv is not None else sys.argv[1:]
-    if "--diagnostics" not in raw:
+    # Only a hint for the parse-failure path; a successful parse decides the
+    # real switch via argparse's ``args.diagnostics`` (abbreviations such as
+    # ``--diag`` work, while ``-- --diagnostics`` is a positional value).
+    diagnostics_hint = any(
+        token.startswith("--")
+        and len(token) > 2
+        and "--diagnostics".startswith(token)
+        for token in raw
+    )
+    try:
         args = parser.parse_args(raw)
+    except SystemExit:
+        if diagnostics_hint:
+            with fingerprint_diagnostics() as diagnostics:
+                _emit_diagnostics(diagnostics)
+        raise
+    if not getattr(args, "diagnostics", False):
         return _run_command(args)
     with fingerprint_diagnostics() as diagnostics:
-        try:
-            args = parser.parse_args(raw)
-        except SystemExit:
-            # argparse already printed its usage/error with the original exit
-            # code; append the independent diagnostics line before re-raising.
-            _emit_diagnostics(diagnostics)
-            raise
         code = _run_command(args)
     _emit_diagnostics(diagnostics)
     return code

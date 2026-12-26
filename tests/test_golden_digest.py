@@ -142,11 +142,21 @@ def test_gd03_path_membership_is_asserted_directly(golden_tmp: Path) -> None:
     assert "nested/a.secret" not in base_paths
 
 
-def test_git_fixture_config_is_isolated(golden_tmp: Path) -> None:
+def test_git_fixture_config_is_isolated(
+    golden_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The product's own git calls must see the pinned local config, not user config."""
 
+    external_index = golden_tmp / "external.index"
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.autocrlf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
+    monkeypatch.setenv("GIT_INDEX_FILE", str(external_index))
+
     root = golden_tmp / "git-config"
-    gf.run_case("GD-02", root)
+    steps = gf.run_case("GD-02", root)
+    _assert_case_matches("GD-02", steps, ORACLE["cases"]["GD-02"])
+    assert not external_index.exists()
     config = (root / ".git" / "config").read_text(encoding="utf-8").casefold()
     assert "autocrlf = false" in config
     assert "filemode = false" in config
@@ -158,6 +168,8 @@ def test_git_fixture_config_is_isolated(golden_tmp: Path) -> None:
     with gf.isolated_git_environment():
         assert os.environ["GIT_CONFIG_NOSYSTEM"] == "1"
         assert os.environ["GIT_CONFIG_GLOBAL"] == os.devnull
+        assert "GIT_CONFIG_COUNT" not in os.environ
+        assert "GIT_INDEX_FILE" not in os.environ
     assert dict(os.environ) == before
 
 

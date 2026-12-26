@@ -138,9 +138,9 @@ def write_binding_change(root: Path) -> ChangeFixture:
 
 
 def _git_env() -> dict[str, str]:
-    env = os.environ.copy()
-    env.pop("GIT_DIR", None)
-    env.pop("GIT_WORK_TREE", None)
+    # Drop every inherited GIT_* variable (GIT_INDEX_FILE, GIT_CONFIG_COUNT
+    # and its numbered KEY/VALUE pairs, ...) before pinning our own values.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["GIT_AUTHOR_NAME"] = "SpecHelix Golden"
@@ -202,21 +202,18 @@ def init_git(root: Path) -> None:
 def isolated_git_environment():
     """Pin the variables that could make the product's git calls non-hermetic."""
 
-    names = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "GIT_DIR", "GIT_WORK_TREE")
-    previous = {name: os.environ.get(name) for name in names}
+    previous = {name: value for name, value in os.environ.items() if name.startswith("GIT_")}
+    for name in previous:
+        del os.environ[name]
     os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
     os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
     os.environ["GIT_CONFIG_SYSTEM"] = os.devnull
-    os.environ.pop("GIT_DIR", None)
-    os.environ.pop("GIT_WORK_TREE", None)
     try:
         yield
     finally:
-        for name, value in previous.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
+        for name in [name for name in os.environ if name.startswith("GIT_")]:
+            del os.environ[name]
+        os.environ.update(previous)
 
 
 def git_add_commit(root: Path, message: str, *, allow_empty: bool = False) -> None:
@@ -410,24 +407,23 @@ def symlink_unavailability(directory: Path) -> str | None:
     directory.mkdir(parents=True, exist_ok=True)
     probe = directory / ".symlink-probe"
     target = directory / ".symlink-target"
+    target.write_bytes(b"x")  # a write error here must not become a symlink skip
     try:
-        target.write_bytes(b"x")
-        os.symlink(target.name, probe)
+        try:
+            os.symlink(target.name, probe)
+        except OSError as exc:
+            winerror = getattr(exc, "winerror", None)
+            if os.name == "nt" and winerror == 1314:
+                return (
+                    "Windows host cannot create symbolic links "
+                    "(WinError 1314: missing SeCreateSymbolicLinkPrivilege)"
+                )
+            if os.name != "nt" and exc.errno in (errno.EPERM, errno.EACCES):
+                return f"POSIX host cannot create symbolic links ({exc})"
+            raise
         if not probe.is_symlink():
             raise RuntimeError("os.symlink returned without creating a symbolic link")
         return None
-    except NotImplementedError as exc:
-        return f"symbolic links are not supported on this platform: {exc}"
-    except OSError as exc:
-        winerror = getattr(exc, "winerror", None)
-        if os.name == "nt" and winerror == 1314:
-            return (
-                "Windows host cannot create symbolic links "
-                "(WinError 1314: missing SeCreateSymbolicLinkPrivilege)"
-            )
-        if os.name != "nt" and exc.errno in (errno.EPERM, errno.EACCES):
-            return f"POSIX host cannot create symbolic links ({exc})"
-        raise
     finally:
         for path in (probe, target):
             with contextlib.suppress(OSError):
@@ -678,21 +674,20 @@ def run_gd07(root: Path) -> list[tuple[str, dict[str, Any]]]:
     # Permission-only change must really change a permission bit.
     a_path = root / "a.txt"
     before_mode = stat.S_IMODE(a_path.stat().st_mode)
-    if os.name == "nt":
-        os.chmod(a_path, 0o444)  # clears the write bit on Windows
-    else:
-        os.chmod(a_path, 0o755)  # adds the execute bit on POSIX
-    after_mode = stat.S_IMODE(a_path.stat().st_mode)
-    if after_mode == before_mode:
-        raise AssertionError(
-            f"permission_only step did not change the mode: before={oct(before_mode)} "
-            f"after={oct(after_mode)}"
-        )
-    steps.append(("permission_only", summarize(root, change)))
-    if os.name == "nt":
-        os.chmod(a_path, 0o666)
-    else:
-        os.chmod(a_path, 0o644)
+    try:
+        if os.name == "nt":
+            os.chmod(a_path, 0o444)  # clears the write bit on Windows
+        else:
+            os.chmod(a_path, 0o755)  # adds the execute bit on POSIX
+        after_mode = stat.S_IMODE(a_path.stat().st_mode)
+        if after_mode == before_mode:
+            raise AssertionError(
+                f"permission_only step did not change the mode: before={oct(before_mode)} "
+                f"after={oct(after_mode)}"
+            )
+        steps.append(("permission_only", summarize(root, change)))
+    finally:
+        os.chmod(a_path, before_mode)
     if stat.S_IMODE(a_path.stat().st_mode) != before_mode:
         raise AssertionError("permission_only step did not restore the original mode")
 

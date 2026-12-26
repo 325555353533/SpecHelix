@@ -377,3 +377,19 @@ def test_global_diagnostics_flag_on_argparse_error_keeps_error_and_exit_code(
         assert plain_exc.value.code == exc.value.code == 2
         assert captured.err.splitlines()[:-1] == plain.err.splitlines()
         assert captured.out == plain.out == ""
+
+
+def test_diagnostics_flag_detection_follows_argparse_result(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    # argparse accepts unambiguous abbreviations: --diag is --diagnostics.
+    code, out, err = invoke(capsys, svc.root, "--diag", "status", "--json")
+    assert code == 0
+    assert json.loads(out)["project"] == "demo"
+    payload = json.loads(err.splitlines()[-1])["fingerprint_diagnostics"]
+    assert payload["compute_calls"] == 0
+    assert payload["timings_ms"] == {}
+
+    # After "--" the token is a positional value, not the diagnostics switch.
+    code, out, err = invoke(capsys, svc.root, "check", "--", "--diagnostics")
+    assert "fingerprint_diagnostics" not in err
