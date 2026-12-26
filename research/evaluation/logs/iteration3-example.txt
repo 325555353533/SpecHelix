@@ -1,0 +1,42 @@
+{
+  "active_changes": 0,
+  "archived_changes": 4,
+  "canonical_capabilities": [
+    "ledger"
+  ],
+  "compatibility": {
+    "active_changes": 0,
+    "active_gates_schemas": {},
+    "archive_policy_versions": {
+      "1": 4
+    },
+    "archived_changes": 4,
+    "cli_version": "0.4.0",
+    "fingerprint_policy_version": 2,
+    "generator_matches_cli": true,
+    "legacy_archives_without_reverification": 4,
+    "legacy_reviews_without_findings": 0,
+    "notes": [
+      "4 archive(s) use the legacy v0.1 read-only format without archive_reverification; they remain verifiable by doctor and are never migrated automatically."
+    ],
+    "project_generator_version": "0.4.0",
+    "recommended_actions": [],
+    "status": "current",
+    "unsupported_items": []
+  },
+  "errors": [],
+  "generator_version": "0.4.0",
+  "ok": true,
+  "project": "LedgerLite",
+  "warnings": []
+}
+python.exe : ----------------------------------------------------------------------
+所在位置 行:1 字符: 805
++ ... edgerlite'; & 'D:\d盘\spechelix\.venv\Scripts\python.exe' -m unittest  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (---------------...---------------:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Ran 13 tests in 0.002s
+
+OK

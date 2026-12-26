@@ -78,6 +78,12 @@ def validate_track_history(history: object) -> tuple[str | None, list[str]]:
         elif kind == "retracked":
             old_track = event.get("from")
             new_track = event.get("to")
+            if not isinstance(event.get("at"), str) or not event["at"].strip():
+                issues.append("retracked event requires a non-empty 'at' timestamp")
+            if not isinstance(event.get("reason"), str) or not event["reason"].strip():
+                issues.append("retracked event requires a non-empty 'reason'")
+            if "by" in event and (not isinstance(event.get("by"), str) or not event["by"].strip()):
+                issues.append("retracked event 'by' must be a non-empty string when present")
             if effective is None:
                 issues.append("retracked event appears before the created event")
             elif old_track != effective:

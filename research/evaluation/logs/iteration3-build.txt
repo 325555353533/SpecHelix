@@ -1,0 +1,194 @@
+python.exe : * Creating isolated environment: venv+pip...
+所在位置 行:1 字符: 300
++ ... e -Force }; & 'D:\d盘\spechelix\.venv\Scripts\python.exe' -m build *>  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (* Creating isol...nt: venv+pip...:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+* Installing packages in isolated environment:
+  - setuptools>=68
+* Getting build dependencies for sdist...
+running egg_info
+writing src\spechelix.egg-info\PKG-INFO
+writing dependency_links to src\spechelix.egg-info\dependency_links.txt
+writing entry points to src\spechelix.egg-info\entry_points.txt
+writing requirements to src\spechelix.egg-info\requires.txt
+writing top-level names to src\spechelix.egg-info\top_level.txt
+reading manifest file 'src\spechelix.egg-info\SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'src\spechelix.egg-info\SOURCES.txt'
+* Installed build dependency versions:
+  - setuptools==84.2.1
+* Building sdist...
+running sdist
+running egg_info
+writing src\spechelix.egg-info\PKG-INFO
+writing dependency_links to src\spechelix.egg-info\dependency_links.txt
+writing entry points to src\spechelix.egg-info\entry_points.txt
+writing requirements to src\spechelix.egg-info\requires.txt
+writing top-level names to src\spechelix.egg-info\top_level.txt
+reading manifest file 'src\spechelix.egg-info\SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'src\spechelix.egg-info\SOURCES.txt'
+running check
+creating spechelix-0.4.0
+creating spechelix-0.4.0\src\spechelix
+creating spechelix-0.4.0\src\spechelix.egg-info
+creating spechelix-0.4.0\src\spechelix\assets
+creating spechelix-0.4.0\src\spechelix\assets\skills\spechelix
+creating spechelix-0.4.0\tests
+copying files to spechelix-0.4.0...
+copying LICENSE -> spechelix-0.4.0
+copying README.md -> spechelix-0.4.0
+copying pyproject.toml -> spechelix-0.4.0
+copying src\spechelix\__init__.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\__main__.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\artifacts.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\cli.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\errors.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\evaluation.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\findings.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\fingerprint.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\models.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\policy.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\reporting.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\service.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\specs.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\templates.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\util.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix\workspace.py -> spechelix-0.4.0\src\spechelix
+copying src\spechelix.egg-info\PKG-INFO -> spechelix-0.4.0\src\spechelix.egg-info
+copying src\spechelix.egg-info\SOURCES.txt -> spechelix-0.4.0\src\spechelix.egg-info
+copying src\spechelix.egg-info\dependency_links.txt -> spechelix-0.4.0\src\spechelix.egg-info
+copying src\spechelix.egg-info\entry_points.txt -> spechelix-0.4.0\src\spechelix.egg-info
+copying src\spechelix.egg-info\requires.txt -> spechelix-0.4.0\src\spechelix.egg-info
+copying src\spechelix.egg-info\top_level.txt -> spechelix-0.4.0\src\spechelix.egg-info
+copying src\spechelix\assets\agents-block.md -> spechelix-0.4.0\src\spechelix\assets
+copying src\spechelix\assets\constitution.md -> spechelix-0.4.0\src\spechelix\assets
+copying src\spechelix\assets\skills\spechelix\SKILL.md -> spechelix-0.4.0\src\spechelix\assets\skills\spechelix
+copying tests\test_artifacts.py -> spechelix-0.4.0\tests
+copying tests\test_cli.py -> spechelix-0.4.0\tests
+copying tests\test_cli_inprocess.py -> spechelix-0.4.0\tests
+copying tests\test_compatibility_iter3.py -> spechelix-0.4.0\tests
+copying tests\test_docs_contract.py -> spechelix-0.4.0\tests
+copying tests\test_findings_unit.py -> spechelix-0.4.0\tests
+copying tests\test_integrity_iter2.py -> spechelix-0.4.0\tests
+copying tests\test_iteration1.py -> spechelix-0.4.0\tests
+copying tests\test_iteration2.py -> spechelix-0.4.0\tests
+copying tests\test_proof_and_archive.py -> spechelix-0.4.0\tests
+copying tests\test_reporting.py -> spechelix-0.4.0\tests
+copying tests\test_service.py -> spechelix-0.4.0\tests
+copying tests\test_specs.py -> spechelix-0.4.0\tests
+Writing spechelix-0.4.0\setup.cfg
+Creating tar archive
+removing 'spechelix-0.4.0' (and everything under it)
+* Building wheel from sdist
+* Creating isolated environment: venv+pip...
+* Installing packages in isolated environment:
+  - setuptools>=68
+* Getting build dependencies for wheel...
+running egg_info
+writing src\spechelix.egg-info\PKG-INFO
+writing dependency_links to src\spechelix.egg-info\dependency_links.txt
+writing entry points to src\spechelix.egg-info\entry_points.txt
+writing requirements to src\spechelix.egg-info\requires.txt
+writing top-level names to src\spechelix.egg-info\top_level.txt
+reading manifest file 'src\spechelix.egg-info\SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'src\spechelix.egg-info\SOURCES.txt'
+* Installed build dependency versions:
+  - setuptools==84.2.1
+* Building wheel...
+running bdist_wheel
+running build
+running build_py
+creating build\lib\spechelix
+copying src\spechelix\artifacts.py -> build\lib\spechelix
+copying src\spechelix\cli.py -> build\lib\spechelix
+copying src\spechelix\errors.py -> build\lib\spechelix
+copying src\spechelix\evaluation.py -> build\lib\spechelix
+copying src\spechelix\findings.py -> build\lib\spechelix
+copying src\spechelix\fingerprint.py -> build\lib\spechelix
+copying src\spechelix\models.py -> build\lib\spechelix
+copying src\spechelix\policy.py -> build\lib\spechelix
+copying src\spechelix\reporting.py -> build\lib\spechelix
+copying src\spechelix\service.py -> build\lib\spechelix
+copying src\spechelix\specs.py -> build\lib\spechelix
+copying src\spechelix\templates.py -> build\lib\spechelix
+copying src\spechelix\util.py -> build\lib\spechelix
+copying src\spechelix\workspace.py -> build\lib\spechelix
+copying src\spechelix\__init__.py -> build\lib\spechelix
+copying src\spechelix\__main__.py -> build\lib\spechelix
+running egg_info
+writing src\spechelix.egg-info\PKG-INFO
+writing dependency_links to src\spechelix.egg-info\dependency_links.txt
+writing entry points to src\spechelix.egg-info\entry_points.txt
+writing requirements to src\spechelix.egg-info\requires.txt
+writing top-level names to src\spechelix.egg-info\top_level.txt
+reading manifest file 'src\spechelix.egg-info\SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'src\spechelix.egg-info\SOURCES.txt'
+creating build\lib\spechelix\assets
+copying src\spechelix\assets\agents-block.md -> build\lib\spechelix\assets
+copying src\spechelix\assets\constitution.md -> build\lib\spechelix\assets
+creating build\lib\spechelix\assets\skills\spechelix
+copying src\spechelix\assets\skills\spechelix\SKILL.md -> build\lib\spechelix\assets\skills\spechelix
+installing to build\bdist.win-amd64\wheel
+running install
+running install_lib
+creating build\bdist.win-amd64\wheel
+creating build\bdist.win-amd64\wheel\spechelix
+copying build\lib\spechelix\artifacts.py -> build\bdist.win-amd64\wheel\.\spechelix
+creating build\bdist.win-amd64\wheel\spechelix\assets
+copying build\lib\spechelix\assets\agents-block.md -> build\bdist.win-amd64\wheel\.\spechelix\assets
+copying build\lib\spechelix\assets\constitution.md -> build\bdist.win-amd64\wheel\.\spechelix\assets
+creating build\bdist.win-amd64\wheel\spechelix\assets\skills
+creating build\bdist.win-amd64\wheel\spechelix\assets\skills\spechelix
+copying build\lib\spechelix\assets\skills\spechelix\SKILL.md -> build\bdist.win-amd64\wheel\.\spechelix\assets\skills\spechelix
+copying build\lib\spechelix\cli.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\errors.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\evaluation.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\findings.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\fingerprint.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\models.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\policy.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\reporting.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\service.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\specs.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\templates.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\util.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\workspace.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\__init__.py -> build\bdist.win-amd64\wheel\.\spechelix
+copying build\lib\spechelix\__main__.py -> build\bdist.win-amd64\wheel\.\spechelix
+running install_egg_info
+Copying src\spechelix.egg-info to build\bdist.win-amd64\wheel\.\spechelix-0.4.0-py3.12.egg-info
+running install_scripts
+creating build\bdist.win-amd64\wheel\spechelix-0.4.0.dist-info\WHEEL
+creating 'D:\\d��\\spechelix\\.worktrees\\iter3\\dist\\.tmp-ldigdayb\\spechelix-0.4.0-py3-none-any.whl' and adding 'build\\bdist.win-amd64\\wheel' to it
+adding 'spechelix/__init__.py'
+adding 'spechelix/__main__.py'
+adding 'spechelix/artifacts.py'
+adding 'spechelix/cli.py'
+adding 'spechelix/errors.py'
+adding 'spechelix/evaluation.py'
+adding 'spechelix/findings.py'
+adding 'spechelix/fingerprint.py'
+adding 'spechelix/models.py'
+adding 'spechelix/policy.py'
+adding 'spechelix/reporting.py'
+adding 'spechelix/service.py'
+adding 'spechelix/specs.py'
+adding 'spechelix/templates.py'
+adding 'spechelix/util.py'
+adding 'spechelix/workspace.py'
+adding 'spechelix/assets/agents-block.md'
+adding 'spechelix/assets/constitution.md'
+adding 'spechelix/assets/skills/spechelix/SKILL.md'
+adding 'spechelix-0.4.0.dist-info/licenses/LICENSE'
+adding 'spechelix-0.4.0.dist-info/METADATA'
+adding 'spechelix-0.4.0.dist-info/WHEEL'
+adding 'spechelix-0.4.0.dist-info/entry_points.txt'
+adding 'spechelix-0.4.0.dist-info/top_level.txt'
+adding 'spechelix-0.4.0.dist-info/RECORD'
+removing build\bdist.win-amd64\wheel
+Successfully built spechelix-0.4.0.tar.gz and spechelix-0.4.0-py3-none-any.whl

@@ -1,0 +1,51 @@
+{
+  "acceptance_covered": [
+    "AC-001.1"
+  ],
+  "archive_reverification": {
+    "fingerprint": "06b359042da555c08496127c68996800c9c0e9788309dd94a1dad1212bcbfcfd",
+    "performed_at": "2026-12-26T05:43:15.656878Z",
+    "results": [
+      {
+        "evidence_path": ".spechelix/changes/v02-change/evidence/gates/tests/20261226T054315135172Z-06b35904-73cb.json",
+        "exit_code": 0,
+        "gate": "tests",
+        "passed": true,
+        "recorded_at": "2026-12-26T05:43:15.135172Z"
+      }
+    ]
+  },
+  "archived_at": "2026-12-26T05:43:15.656878Z",
+  "artifacts": {
+    "change.json": "7407b94431450c0b37dac4ea360648db530e3cd2bc45571efa5d72df778e9278",
+    "evidence/gates/tests/20261226T054314257097Z-06b35904-8b9b.json": "4c453efdd203fedd0663bff2077ba5d8bbb55b97ad794b19f47aa96f398b8e7f",
+    "evidence/gates/tests/20261226T054315135172Z-06b35904-73cb.json": "560b2b4153ee8c70805c721130359a4da3d63ea9751bc9a91ff6f2f28bac2704",
+    "evidence/reports/tests.json": "456280f7bf66f99604bac5732db377cbe1716da7edf09a3627cbb5e210a2c632",
+    "gates.json": "351a61e3651b5f0d4a5e28492e927726073e213fe448dba3367085d417aa7696",
+    "proposal.md": "e7ba91c72f7d5648fec4e0601593a36cb85d2c16c6847581b91df267606de5f7",
+    "specs/legacy/spec.md": "82e4055eec926e8f4c344d4928e2affd969d8f9df200c1f9a8aa6bbdee67e53e",
+    "tasks.md": "26415b90d07aeb196542359164799a5dc588e80971d1be86d1cecd683bd57d23"
+  },
+  "author": "Old Author",
+  "change_id": "v02-change",
+  "created_at": "2026-12-26T05:43:01Z",
+  "evidence_digest": "aba80bd9bb035c921b0281c554f78ff25f6d135ae3d52c3893319d1c4a287992",
+  "generator_version": "0.2.0",
+  "operations": {
+    "added": [
+      "FR-001"
+    ],
+    "modified": [],
+    "removed": []
+  },
+  "policy_version": 2,
+  "schema_version": 1,
+  "specs_after": {
+    "legacy": "b5255cd405610135b9c820a0e6e26bd4573e0e50cf447557e118a87bb50d4f25"
+  },
+  "specs_before": {
+    "legacy": null
+  },
+  "title": "V0.2 archive fixture",
+  "track": "light"
+}

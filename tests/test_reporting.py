@@ -173,6 +173,30 @@ def test_junit_rejects_inconsistent_summaries_wrong_roots_and_hidden_testcases(t
             '<testsuite tests="1" failures="0" errors="0"><testcase name="a"><error/><failure/></testcase></testsuite>',
             "declares",
         ),
+        (
+            '<testsuite tests="1" failures="0" errors="0"><properties><testcase name="hidden"><failure/></testcase></properties><testcase name="a"/></testsuite>',
+            "<properties> may only contain <property>",
+        ),
+        (
+            '<testsuite tests="1" failures="0" errors="0"><system-out><testcase name="hidden"><failure/></testcase></system-out><testcase name="a"/></testsuite>',
+            "<system-out> must contain text only",
+        ),
+        (
+            '<testsuite tests="1" failures="0" errors="0"><testcase name="a"><testcase name="hidden"><failure/></testcase></testcase></testsuite>',
+            "unexpected element <testcase>",
+        ),
+        (
+            '<testsuites tests="5" failures="4" errors="3"><testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite></testsuites>',
+            "<testsuites> summary 'tests' declares 5",
+        ),
+        (
+            '<testsuite tests="1" failures="0" errors="0"><properties><property name="k"><nested/></property></properties><testcase name="a"/></testsuite>',
+            "<property> must contain attributes/text only",
+        ),
+        (
+            '<testsuite tests="1" failures="1" errors="0"><testcase name="a"><failure><nested/></failure></testcase></testsuite>',
+            "inside <testcase> must contain text only",
+        ),
     ]
     for xml, needle in attacks:
         report.write_text(xml, encoding="utf-8")
@@ -183,7 +207,7 @@ def test_junit_rejects_inconsistent_summaries_wrong_roots_and_hidden_testcases(t
 def test_junit_accepts_multiple_consistent_suites_and_metadata_children(tmp_path: Path) -> None:
     report = tmp_path / "junit.xml"
     report.write_text(
-        """<testsuites>
+        """<testsuites tests="3" failures="1" errors="0" skipped="0">
   <testsuite name="a" tests="2" failures="0" errors="0" skipped="0">
     <properties><property name="k" value="v"/></properties>
     <testcase name="t1"/><testcase name="t2"><system-out>noise</system-out></testcase>

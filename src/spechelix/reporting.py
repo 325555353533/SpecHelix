@@ -136,12 +136,36 @@ def _load_junit_xml(path: Path) -> tuple[CheckCounts | None, str | None]:
                     f"JUnit <testsuite> contains unexpected element <{child_name}> "
                     "(nested suites and unknown containers are not accepted)"
                 )
+            if child_name == "properties":
+                for prop in child:
+                    prop_name = _local_name(prop.tag)
+                    if prop_name != "property":
+                        return None, (
+                            f"JUnit <properties> may only contain <property> elements; found <{prop_name}>"
+                        )
+                    if len(prop):
+                        return None, "JUnit <property> must contain attributes/text only, not child elements"
+            elif child_name in ("system-out", "system-err") and len(child):
+                return None, (
+                    f"JUnit <{child_name}> must contain text only; "
+                    f"found child <{_local_name(child[0].tag)}>"
+                )
         cases = [child for child in suite if _local_name(child.tag) == "testcase"]
         passed = failed = errors = skipped = 0
+        allowed_case_children = {"error", "failure", "skipped", "system-out", "system-err"}
         for case in cases:
             has_error = has_failure = has_skipped = False
             for child in case:
                 local = _local_name(child.tag)
+                if local not in allowed_case_children:
+                    return None, (
+                        f"JUnit <testcase> contains unexpected element <{local}> "
+                        "(nested testcases/containers are not accepted)"
+                    )
+                if len(child):
+                    return None, (
+                        f"JUnit <{local}> inside <testcase> must contain text only, not child elements"
+                    )
                 if local == "error":
                     has_error = True
                 elif local == "failure":
@@ -188,6 +212,28 @@ def _load_junit_xml(path: Path) -> tuple[CheckCounts | None, str | None]:
         total_failed += failed
         total_errors += errors
         total_skipped += skipped
+    if root_name == "testsuites":
+        actual_root = {
+            "tests": total_run,
+            "failures": total_failed,
+            "errors": total_errors,
+            "skipped": total_skipped,
+        }
+        for attr, actual in actual_root.items():
+            if attr not in root.attrib:
+                continue
+            raw_value = root.attrib[attr]
+            try:
+                declared = int(raw_value)
+            except (TypeError, ValueError):
+                return None, f"JUnit <testsuites> attribute '{attr}' must be a non-negative integer"
+            if declared < 0:
+                return None, f"JUnit <testsuites> attribute '{attr}' must be a non-negative integer"
+            if declared != actual:
+                return None, (
+                    f"JUnit <testsuites> summary '{attr}' declares {declared} but its child "
+                    f"<testsuite> elements yield {actual}"
+                )
     counts = CheckCounts(
         tests_run=total_run,
         tests_passed=total_passed,

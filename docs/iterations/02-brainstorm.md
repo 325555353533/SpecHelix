@@ -3,6 +3,8 @@
 > 起点：v0.2.0（main `6956e4d`）已修复首版阻断 B1–B3 与 I1–I4，99 项测试通过、覆盖率 85.00%。  
 > 参与者：architect-a、architect-b、architect-c、scout-landscape（4 人，各 5 候选，共 20 条，含多条反直觉/减法建议）；主控汇总；red-team 迭代一复评结论另行纳入。  
 > 注意：本轮坚持“小步高杠杆”，不扩平台、不增加导入器/UI/签名/自动风险评分；最大改动限于 review 记录可选字段与既有规则收口。
+>
+> **事后更正（v0.4.0，见 `03-brainstorm.md` 与 `03-result.md`）**：本文件记录迭代二当时的取舍，不重写历史。独立复评发现并已在迭代三修正三点：(1) F4 声称的 v0.2 归档兼容未在 v0.3 实现（B5），v0.4 已恢复 true legacy v0.2 归档兼容；(2) “light 仅改陈述且 AC 不变可 verified”被语义反转反例击穿（I8），v0.4 收紧为 light 只能 ADDED，任何 MODIFIED/REMOVED 既有需求必须升档；(3) JUnit 隐藏 testcase 仍可经 properties/system-out/嵌套 testcase 绕过（I5b），v0.4 已收紧容器结构校验与 testsuites 汇总核对。
 
 ## 1. 候选汇总
 

@@ -1,0 +1,19 @@
+{
+  "author": "Old Author",
+  "baseline": {
+    "legacy": null
+  },
+  "created_at": "2026-12-26T05:43:01Z",
+  "history": [
+    {
+      "at": "2026-12-26T05:43:01Z",
+      "author": "Old Author",
+      "event": "created",
+      "track": "light"
+    }
+  ],
+  "id": "v02-change",
+  "schema_version": 1,
+  "title": "V0.2 archive fixture",
+  "track": "light"
+}

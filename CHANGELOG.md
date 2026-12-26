@@ -2,6 +2,29 @@
 
 本项目遵循语义化版本；日期为 Asia/Shanghai。早期迭代记录按“基线 → 迭代一 → 迭代二 → 迭代三”保留，不删除历史缺口。
 
+## [0.4.0] — 2026-12-26（迭代三：修复复评阻断与发布收口）
+
+### Fixed（来自迭代二 red-team 复评）
+
+- **B5（阻断 / G5）：恢复真实 v0.2 policy-2 归档兼容。** v0.2 manifest 含信息性 `generator_version` 且重验 `evidence_path` 为根相对（`.spechelix/changes/<id>/...`）。`doctor` 现识别该 legacy v0.2 布局：仅对此布局容忍 `generator_version`（发 warning，不宣称已独立验证）并归一化为归档内相对路径后对账 artifacts/evidence；新格式仍必须归档内相对路径且禁止 `generator_version`。新增由真实 v0.2.0 CLI 生成并提交的 fixture `tests/fixtures/v02_archive/` 回归；旧 v0.1 LedgerLite 归档仍通过。更正 v0.3 不实/遗漏的 v0.2 归档兼容声明。
+- **I5b：堵住隐藏 JUnit testcase。** `<properties>` 只许 `<property>`（且 property 无子元素）；`system-out/system-err` 只许文本；`<testcase>` 子元素白名单 `error|failure|skipped|system-out|system-err` 且只许文本，嵌套 testcase/未知容器拒绝；`<testsuites>` 根若声明 `tests/failures/errors/skipped` 汇总必须为非负整数且等于实际总计。新增反例；合法 pytest JUnit/多 suite/命名空间/properties 保持通过。
+- **I8：light 收紧为只能 ADDED。** v0.3 允许“仅改标题/陈述且 AC 逐字不变”的 light MODIFIED，可被 “MUST reject → MUST accept all” 这类语义反转击穿。现 light **只能 ADDED 新需求**；任何 MODIFIED/REMOVED 既有需求（含看似纯文案、AC 不变）报 `track-too-low`，必须 `retrack` standard/deep + 补文档/重证/独立评审。文档/SKILL/AGENTS 同步更正。
+- **I9：retrack 审计字段。** `retracked` 事件必须含非空 `at`、`reason`（可选 `by` 若非空）；新 `retrack` 写 `by=变更作者`；缺失/非法报 `track-history-invalid`。
+- **M4：归档时间与重验证据绑定。** 每个重验 evidence 的 `recorded_at` 不得晚于 `archived_at`，且早于不超过 300 秒；同时改 `archived_at` 与 `reverify.performed_at` 到同日另一时间会被检出。仍明确：有全仓写权限并一致重写全部者超出本地完整性威胁模型。
+
+### Added / Changed
+
+- **`doctor` 只读 `compatibility` 体检（不新增命令/选项、不自动迁移、不改变 `doctor.ok`/check/prove/archive 语义）**：`doctor --json` 新增 `compatibility{status, cli_version, project_generator_version, generator_matches_cli, fingerprint_policy_version, active_changes, active_gates_schemas, legacy_reviews_without_findings, archived_changes, archive_policy_versions, legacy_archives_without_reverification, unsupported_items, recommended_actions, notes}`；人类输出打印摘要与 `[ACTION]`/`[INFO]`。活跃 gates schema 1/未来 schema 属 unsupported 并给手工升级动作；v0.1/v0.2 旧归档按 legacy 统计；生成器版本差异仅 `update-available` 提示。测试覆盖只读哈希不变、v0.2 fixture、时间绑定、v0.1 示例与人类输出。
+- **发布收口**：新增 `docs/release-evidence.md`（主张→命令/日志/环境/未验证项）、`docs/releases/0.4.0.md`、`docs/roadmap.md`（RED→GREEN/变异探针/oracle 冻结/自动迁移/身份/导入器等未实现项与进入条件）、`CONTRIBUTORS.md`（10 名队友+主控、AI 参与与独立红队）、`docs/final-report.md`（一页事实总览）、`tests/test_docs_contract.py`（版本/日志/链接/非主张的确定性契约测试）。
+- **文档校准**：清理 README “核心能力（v0.1.0）”、usage 中 deep “同一评审人分两次”旧句、多处 v0.2 现在时残留；迭代一/二结果补入真实红队“未通过”结论与 v0.4 更正；compatibility 矩阵更新至 v0.4。
+- 版本升至 **0.4.0**；示例适配刷新至 v0.4（旧 v0.1 归档保持不变）；测试/覆盖率/构建/示例日志见 `research/evaluation/logs/iteration3-*` 与 `docs/release-evidence.md`。
+
+### Known Gaps（未在 v0.4 实现）
+
+- 无 RED→GREEN 同 oracle、撤实现反证、变异探针、oracle/测试冻结签核；无自动 schema 迁移器/断电 WAL/身份签名/上游导入器/`withdraw`/UI/语义风险分类器。
+- 评审人/finding owner/deep 分离仍是本地归因字符串；全仓写权限者可一致重写本地证据。仅 Windows + Python 3.12 本地实测，远端 CI 与 Linux/macOS 未验证。
+- light ADDED 初始误选仍由作者/组织流程负责；最终独立复评结论以最新红队报告为准。
+
 ## [0.3.0] — 2026-12-26（迭代二：让评审发现与轨道约束闭环）
 
 ### Fixed（来自迭代一红队复评的新阻断/重要发现）

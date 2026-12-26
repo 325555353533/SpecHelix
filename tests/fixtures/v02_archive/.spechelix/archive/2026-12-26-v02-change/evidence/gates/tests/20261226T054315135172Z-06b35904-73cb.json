@@ -1,0 +1,56 @@
+{
+  "acceptance": [
+    "AC-001.1"
+  ],
+  "change_id": "v02-change",
+  "code_digest": "320d0e3d03ecd4ec22c6015bdc1fb6d915a50e5458fc343e94cf32b493627b8e",
+  "command": "python v02_gate.py",
+  "duration_ms": 109,
+  "exit_code": 0,
+  "fingerprint": "06b359042da555c08496127c68996800c9c0e9788309dd94a1dad1212bcbfcfd",
+  "fingerprint_after": "06b359042da555c08496127c68996800c9c0e9788309dd94a1dad1212bcbfcfd",
+  "fingerprint_changed": false,
+  "gate_id": "tests",
+  "git": {
+    "branch": null,
+    "changed_files": [],
+    "dirty": null,
+    "head": null,
+    "is_repo": false
+  },
+  "output": {
+    "stderr_bytes": 0,
+    "stderr_lines": 0,
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_tail": "",
+    "stderr_tail_truncated": false,
+    "stdout_bytes": 0,
+    "stdout_lines": 0,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stdout_tail": "",
+    "stdout_tail_truncated": false
+  },
+  "passed": true,
+  "policy_version": 2,
+  "purpose": "archive",
+  "recorded_at": "2026-12-26T05:43:15.135172Z",
+  "report": {
+    "format": "spechelix-json",
+    "path": "evidence/reports/tests.json",
+    "sha256": "456280f7bf66f99604bac5732db377cbe1716da7edf09a3627cbb5e210a2c632"
+  },
+  "result": {
+    "tests_errors": 0,
+    "tests_failed": 0,
+    "tests_passed": 2,
+    "tests_run": 2,
+    "tests_skipped": 0
+  },
+  "result_error": null,
+  "result_ok": true,
+  "schema_version": 1,
+  "started_at": "2026-12-26T05:43:15.135172Z",
+  "timed_out": false,
+  "timeout_seconds": 300,
+  "track": "light"
+}

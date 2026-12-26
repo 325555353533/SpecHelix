@@ -4,7 +4,7 @@
 
 三张课程截图里的 OpenSpec、Spec Kit、Superpowers 各自覆盖了规格变更、全流程工件与 Agent 工程纪律。上游核验（`research/upstream/`）表明：三者的“自动/验证/归档”多依赖 Agent 自觉、自评或 LLM 启发式。把三套命令叠在一起只会制造重复真相源与认知负担。
 
-SpecHelix v0.3 用以下原则整合三者：
+SpecHelix v0.4 用以下原则整合三者：
 
 1. **一个权威源**：`.spechelix/` 内的 Markdown + JSON 是唯一 SDD 状态；上游工具只提供思想/格式兼容，不形成第二写入口。
 2. **一个确定性内核**：状态派生、结构校验、追溯、delta 合并、指纹、证据、评审记录、归档与完整性检查全部由 Python 3.11+ 标准库完成，不联网、不调用 LLM、不需要 API key。
@@ -195,7 +195,7 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 | 评审 | 不需要正式评审（仍建议自审） | 1 位非作者 independent pass | independent + adversarial pass（均非作者） |
 | 归档 | 全门禁 + 当前证据 | 同上 + 评审 | 同上 + 两类评审 |
 
-分类仍是人的判断，但 v0.3 增加确定性护栏：有效轨道由 history 的 `created`/`retracked` 事件推导，只允许严格升档；`spechelix retrack` 是唯一 CLI 升档方式（写 reason、改变指纹并令旧证据/评审 stale）。Light 有契约地板：不得 REMOVE 既有需求、不得增删改既有 AC（只改标题/陈述且 AC 逐字不变可 light）；项目可通过 `sensitive_capabilities` 声明硬 floor。不按 ADDED/MODIFIED 标签或关键词语义自动分类，避免误伤合法文案改动；初始选轨仍由作者负责。Deep 双模式要求不同评审人键。
+分类仍是人的判断，但 v0.4 增加确定性护栏：有效轨道由 history 的 `created`/`retracked` 事件推导，只允许严格升档；`retracked` 事件须带非空 `at`、`reason`，新记录带 `by`（变更作者）。`spechelix retrack` 是唯一 CLI 升档方式（写 reason、改变指纹并令旧证据/评审 stale）。Light 有契约地板：**只能 ADDED 新需求，不得 MODIFY 或 REMOVE 既有需求**（v0.3 曾允许 AC 不变的陈述修改，v0.4 因“MUST reject → MUST accept”可保持 AC 逐字不变而反转语义，收紧为任何既有需求修改均须升档）；项目可通过 `sensitive_capabilities` 声明硬 floor；ADDED 的初始选轨仍由作者负责。Deep 双模式要求不同评审人键。
 
 ## 7. 安全与信任边界
 
@@ -203,8 +203,9 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 - **路径与 ID 校验**：change id/capability/gate id 采用白名单式正则；`..`、路径分隔符、绝对路径被拒；归档/规范路径由经校验的 ID 构造。
 - **任意命令执行面**：`gates.json.command` 是受信任仓库代码，`prove`/`archive` 显式运行它（类似 `make test`）；`shell=True` 是跨平台兼容选择，但意味着不接受不可信仓库的 gates。JSON 只读，命令不会被远端自动触发；CI 中运行同样需要信任该仓库。超时终止进程树是尽力而为的本地保护，不是沙箱；输出尾部可能含敏感文本，报告/证据按仓库敏感数据保护。
 - **单写锁、归档全局锁与原子写/回滚**：`prove`/`review`/`task`/`rebase`/`retrack`/`archive` 用 `.spechelix/locks/<change>.lock`（`O_EXCL`）串行化同一变更；`archive` 另取工作区级 `.spechelix/locks/archive.lock`，对跨变更同能力合并串行化，并用同一规范快照 + 写前 CAS 防止外部改动被覆盖。锁是本地、人工清理陈旧锁的协作机制，不防跨主机/恶意抢锁。常规 JSON/Markdown 写入使用同目录临时文件 + `fsync` + `os.replace`；归档在受控异常下按原始字节回滚（见 4.5）。仍无 WAL/断电恢复日志，进程在归档两次替换间被强杀可能需要 Git/人工恢复。
-- **本地证据不是抗恶意公证**：证据/评审/归档清单是本仓库 JSON/XML + 哈希；`check` 重解析当前报告并与 evidence 计数/哈希比对，`doctor` 校验归档全字段、能力链与漂移；但拥有完整写权限者可以一致地重写全部。强身份与抗篡改信任锚必须来自受保护分支、CI 重跑与外部签名——不在 v0.3 内。Review findings 只是归因与流程约束，不认证身份。
-- **测试有效性仍不能自动证明**：`prove` 证明命令在当前输入上退出 0 且严格结构化报告 green（JUnit 根/子节点/汇总一致或严格 JSON、至少执行一个 check、skip/failed/errors=0、报告未被改动且与 evidence 重解析一致）；它不能证明断言足够强、oracle 正确或验收被完整捕获。独立/对抗评审与 findings 闭环是补偿；RED/GREEN 同 oracle、撤实现反证、变异探针仍在路线图中。
+- **本地证据不是抗恶意公证**：证据/评审/归档清单是本仓库 JSON/XML + 哈希；`check` 重解析当前报告并与 evidence 计数/哈希比对，`doctor` 校验归档字段一致性与时间/证据绑定、旧 v0.1/v0.2 兼容、能力链与漂移；但拥有完整写权限者可以一致地重写全部。强身份与抗篡改信任锚必须来自受保护分支、CI 重跑与外部签名——不在 v0.4 内。Review findings 只是归因与流程约束，不认证身份。
+- **测试有效性仍不能自动证明**：`prove` 证明命令在当前输入上退出 0 且严格结构化报告 green（JUnit 根/容器（properties 只含 property、system-out/err 与 testcase 内容只含文本）/汇总含 testsuites 根汇总一致，或严格 JSON；至少执行一个 check、skip/failed/errors=0、报告未被改动且与 evidence 重解析一致）；它不能证明断言足够强、oracle 正确或验收被完整捕获。独立/对抗评审与 findings 闭环是补偿；RED/GREEN 同 oracle、撤实现反证、变异探针仍在路线图中。
+- **v0.4 增量**：v0.2 legacy 归档路径/信息性 generator_version 归一化与 warning、JUnit 隐藏容器封堵、归档时间与重验证据记录时间绑定、light 收紧为仅 ADDED、retrack 审计字段校验、`doctor` 只读 `compatibility` 体检（不改 check/prove/archive 语义）；发布收口与证据索引见 `docs/final-report.md`、`docs/release-evidence.md`。
 - **许可/归属**：原创代码 MIT；不包含上游代码；只在文档中引用并归属上游名称与事实。未复制 CC BY-SA 的 CoC 或来源不明内容。见 `THIRD_PARTY_NOTICES.md`。
 
 ## 8. 可扩展性

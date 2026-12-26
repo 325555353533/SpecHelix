@@ -2,7 +2,7 @@
 
 > **想清楚 · 管好变更 · 证明做对** —— 一套仓库原生、证据门禁、工具中立的规格驱动开发（SDD）控制平面。
 
-**当前版本：v0.3.0（首版 + 迭代一 + 迭代二）** · Python ≥ 3.11 · 运行时零第三方依赖 · 离线可用 · 无遥测
+**当前版本：v0.4.0（首版 + 迭代一 + 迭代二 + 迭代三）** · Python ≥ 3.11 · 运行时零第三方依赖 · 离线可用 · 无遥测
 
 SpecHelix 把三股力量拧成一条可审计的交付链：
 
@@ -10,7 +10,7 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 - **Flow（管规格与变更）**：融合 Spec Kit 的宪章/规格/计划/任务生命周期与 OpenSpec 的提案/增量/归档；
 - **Proof（证明做对）**：无 LLM 的确定性内核校验追溯、真实运行验证门、将证据与当前输入指纹绑定，并阻断自评与过期证据。
 
-> 准确边界：这是一套**可运行、可审计、有严格测试与真实评审/迭代证据**的工程基线，不是已被外部认证的“行业第一”。红队按预注册量表给五案设计评分均低于 45 分入围线；A《规格契约流水线》以 44.4 分成为**条件性主线**，不是“正式通过”。首版红队评审未通过（A=65.8，G2/G4 未过）；迭代一关闭 B1/B2/B3 与 I1–I4，但红队复评仍判未通过（A=67.3，G4 未过：跨变更并发 archive 可丢需求 B4）。迭代二修复 B4、严格 JUnit 校验、证据/报告重解析、doctor 全字段审计，并加入 findings 闭环、light 契约地板、轨道只升不降与 deep 不同评审人要求；迭代二结果待独立复评。详见 [ADR-0001](docs/decisions/0001-select-spec-contract-pipeline.md)、[五案独立评分](research/evaluation/SCORES.md)、[首版红队评审](research/evaluation/baseline-red-team-review.md) 与 [迭代一红队评审](research/evaluation/iteration1-red-team-review.md)。
+> 准确边界：这是一套**可运行、可审计、有严格测试与真实评审/迭代证据**的工程基线，不是已被外部认证的“行业第一”。红队按预注册量表给五案设计评分均低于 45 分入围线；A《规格契约流水线》以 44.4 分成为**条件性主线**，不是“正式通过”。首版红队评审未通过（A=65.8，G2/G4 未过）；迭代一关闭 B1/B2/B3 与 I1–I4，但复评仍判未通过（A=67.3，G4 未过：跨变更并发 archive 可丢需求 B4）；迭代二修复 B4/I5/I6/I7/M2 并加入 findings 闭环、light 地板、轨道只升不降与 deep 双评审人，但红队复评仍未通过（A=71.2，数值达 70，**G5 未过**：v0.2 归档兼容回归 B5、隐藏 JUnit testcase I5b、light 语义反转 I8、I9/M4）。迭代三 v0.4.0 修复 B5/I5b/I8/I9/M4，加入 doctor 只读 `compatibility` 与发布收口；**最终独立验收以最新红队报告为准，本文不自行宣布通过**。详见 [ADR-0001](docs/decisions/0001-select-spec-contract-pipeline.md)、[五案独立评分](research/evaluation/SCORES.md)、[首版](research/evaluation/baseline-red-team-review.md)/[迭代一](research/evaluation/iteration1-red-team-review.md)/[迭代二](research/evaluation/iteration2-red-team-review.md) 红队评审与 [最终报告](docs/final-report.md)。
 
 ## 为什么不是把三套命令都装上？
 
@@ -25,7 +25,7 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 
 上游 commit、版本、许可证、核验方法与逐条纠偏见 [研究综合](research/SYNTHESIS.md)、[兼容与归属](docs/compatibility.md)。完整研究在 [`research/`](research/)。
 
-## 核心能力（v0.1.0）
+## 核心能力（v0.4.0）
 
 - **单一权威源**：`.spechelix/` 内的宪章、规范主文件、变更、证据、评审、归档都是开放的 Markdown/JSON。
 - **需求→验收→任务→门禁→证据链**：稳定需求 ID 与 AC ID；`MODIFIED` 全量替换、`REMOVED` 说明理由；全局唯一性与覆盖校验。
@@ -37,7 +37,7 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 - **非作者评审**：standard 需 independent pass，deep 另需 adversarial pass；作者自评被拒，未关闭的 `changes-requested` 阻断。
 - **结构化 findings 闭环（v0.3）**：review 可提 `blocker/major/minor` finding；未关闭的 blocker/major 跨指纹保留并阻断归档，只有原评审人能在改动后的新指纹上 resolve；minor 作为 warning；findings 在 `check --json`/`trace` 可查。旧评审记录无 findings 字段仍兼容。
 - **Deep 双评审人分离（v0.3）**：deep 的 independent 与 adversarial pass 必须来自不同的归一化 reviewer 名；同一人（含大小写/空白变体）两条 pass 不足以 verified。
-- **Light 契约地板 + 轨道只升不降（v0.3）**：light 不得 REMOVE 既有需求、不得增删改既有 AC（只改标题/陈述且 AC 逐字不变仍可 light）；项目可在 config 用 `sensitive_capabilities` 声明硬 floor。手改 manifest 降档报 `track-history-mismatch`；`spechelix retrack --track standard|deep --reason` 只升不降，升档使旧证据/评审 stale。
+- **Light 契约地板 + 轨道只升不降（v0.4 收紧）**：light **只能 ADDED 新需求**，不得 MODIFY 或 REMOVE 任何既有需求（即使 AC 逐字不变，词句变化也可能反转 MUST/MUST NOT 等规范语义）。任何既有需求改动都要 `retrack` 到 standard/deep 并取得独立评审。项目可在 config 用 `sensitive_capabilities` 声明硬 floor。手改 manifest 轨道/历史不一致报 `track-history-mismatch`/`track-history-invalid`；`spechelix retrack --track standard|deep --reason` 只升不降，升档使旧证据/评审 stale。
 - **Brownfield 并发保护**：创建变更时保存目标规范基线快照；其他变更先归档会造成 `baseline-stale`。若本变更 MODIFY/REMOVE 的条款已被别人修改，`rebase` 拒绝并列出重叠 ID，必须把当前文本并入 delta 后逐条 `--accept-overlap <ID>`；没有“全部接受”旗标，rebase 后旧证据/评审失效。纯 ADDED 不相关需求无需重叠旗标，但仍需重新举证。
 - **单写者锁**：`prove`/`review`/`task`/`rebase`/`archive` 对同一变更持有 `O_EXCL` 本地锁；并发写入得到明确的 locked 错误而非静默丢更新；崩溃遗留锁由 `doctor` 提示人工清理，不自动抢锁。
 - **安全归档与审计**：归档记录合并前后规范哈希、证据摘要、artifact 哈希、重跑记录；受控失败时回滚规范与目录；`doctor` 检查归档 artifact、manifest 元数据（与归档 `change.json` 对账）、操作/策略版本、跨归档能力链及当前规范是否偏离最新归档。
@@ -75,7 +75,7 @@ spechelix archive add-login
 spechelix doctor
 ```
 
-`gates.json`（v0.2，schema 2 必填）必须为每个门声明结构化报告，例如：
+`gates.json`（自 v0.2 起 schema 2 必填；v0.4 使用严格 JUnit/JSON 校验）必须为每个门声明结构化报告，例如：
 
 ```json
 {
@@ -120,7 +120,7 @@ spechelix doctor
 
 | 轨道 | 适用 | 必需工件（除通用外） | 必需评审 |
 |---|---|---|---|
-| `light` | 低风险、可逆、无安全/数据/公共 API/不变量影响的小改（不得 REMOVE 既有需求或增删改既有 AC；仅改标题/陈述措辞且 AC 逐字不变） | 无 design；提案至少 Why + What Changes | 无正式评审；命中 `sensitive_capabilities` 或改 AC/REMOVE 时须 `retrack` 升档 |
+| `light` | 低风险、可逆、无安全/数据/公共 API/不变量影响的小改；**只能新增需求**，不得 MODIFY/REMOVE 既有需求（AC 不变也不够） | 无 design；提案至少 Why + What Changes | 无正式评审；命中 `sensitive_capabilities` 或改/删既有需求（含改 AC）时须 `retrack` 升档 |
 | `standard` | 常规功能/行为变更 | 备选章节 + design（Approach/Risks/Verification Strategy） | 非作者 fresh `independent` pass |
 | `deep` | 认证/支付/隐私、数据迁移/丢失、公共契约、跨切面架构、大重构、不变量变化 | + Non-Goals、Rollback | 非作者 fresh `independent` + `adversarial` pass，且两模式来自**不同评审人** |
 
@@ -148,8 +148,8 @@ A−B 仅 0.75，远小于不确定度阈值 16.97，**未显著领先**。主�
 |---|---|---|---|
 | 首版 v0.1.0 | 可运行纵切 | 零依赖内核、三轨、证据指纹、非作者评审、并发基线、回滚、75 项测试；红队评审：A=65.8 但 G2/G4 未过，**未通过** | [首版实测](research/evaluation/baseline-evidence.md) · [红队首版评审](research/evaluation/baseline-red-team-review.md) |
 | 迭代一 v0.2.0 | 让验证与归档可信 | gates schema 2 结构化结果报告（skip/零测试不算过）、归档当前树重跑、基线快照/rebase 重叠保护、单写者锁、timeout 杀进程树、doctor 归档溯源链、自审大小写归一；99 项测试。红队复评：A=67.3，**仍未通过**（B1/B2/B3/I1–I4 关闭；新增 B4 并发 archive、I5 JUnit 宽松、I6/I7 审计缺口） | [头脑风暴](docs/iterations/01-brainstorm.md) · [迭代一结果](docs/iterations/01-result.md) · [红队复评](research/evaluation/iteration1-red-team-review.md) |
-| 迭代二 v0.3.0 | 让评审发现与轨道约束闭环 | 归档全局锁+CAS（B4）、严格 JUnit 结构校验（I5）、证据重解析报告（I7）、doctor 全归档字段审计（I6）、findings 闭环、light 契约地板、轨道只升不降+`retrack`、deep 不同评审人；**123 项测试** | [头脑风暴](docs/iterations/02-brainstorm.md) · [迭代二结果](docs/iterations/02-result.md)（待填红队复评） |
-| 迭代三 v0.4.0 | 即将规划 | 待填 | 待填 |
+| 迭代二 v0.3.0 | 让评审发现与轨道约束闭环 | 归档全局锁+CAS（B4）、严格 JUnit 结构校验（I5）、证据重解析报告（I7）、doctor 全归档字段审计（I6）、findings 闭环、light 契约地板、轨道只升不降+`retrack`、deep 不同评审人；**123 项测试**。红队复评：A=71.2，**仍未通过**（G5 未过；B4/I5/I6/I7/M2 关闭；新 B5/I5b/I8/I9/M4） | [头脑风暴](docs/iterations/02-brainstorm.md) · [迭代二结果](docs/iterations/02-result.md) · [红队复评](research/evaluation/iteration2-red-team-review.md) |
+| 迭代三 v0.4.0 | 修复复评阻断与发布收口 | 关闭 B5（恢复真实 v0.2 归档兼容，新增真实旧版 fixture）、I5b（JUnit 容器/根汇总严格化）、I8（light 收紧为只能 ADDED）、I9（retrack 审计字段）、M4（归档时间与重验证据绑定）；`doctor.compatibility` 只读体检；发布证据索引/ROADMAP/贡献者/最终报告/文档契约测试；**140 项测试（主套件 135 + 文档契约 5）**（最终覆盖率见下方与 `docs/iterations/03-result.md`） | [头脑风暴](docs/iterations/03-brainstorm.md) · [迭代三结果](docs/iterations/03-result.md) · 最终红队报告待填 |
 
 > 每一轮的结果只在其证据范围内有效；未达的里程碑会如实标注。测试全绿、覆盖率、内部自评都不等于“世界级”；外部采用/行业对照尚不存在。
 
@@ -171,9 +171,9 @@ spechelix/
 ## 工程与质量
 
 - **运行时**：Python ≥ 3.11，零第三方依赖；无网络/遥测/自动升级。
-- **当前测试（v0.3.0）**：123 项 pytest 通过；覆盖率 **85.48%**（门槛 85%）；`ruff check src tests` 通过；轮子与 sdist 构建成功，clean venv wheel smoke 通过。原始输出见 [`research/evaluation/logs/`](research/evaluation/logs/) 与 [迭代二结果](docs/iterations/02-result.md)。
+- **当前测试（v0.4.0）**：**140 项 pytest 通过**（主套件 135 项 + 文档契约 5 项，分两个原始日志）；覆盖率 **86.62%**（门槛 85%；`research/evaluation/logs/iteration3-pytest.txt`）；`ruff check src tests` 通过；轮子与 sdist 构建成功，clean venv wheel smoke 通过。原始输出见 [`research/evaluation/logs/`](research/evaluation/logs/) 与 [迭代三结果](docs/iterations/03-result.md)；完整主张→证据见 [release-evidence](docs/release-evidence.md)。
 - **开发工具**（仅 dev extra）：pytest、pytest-cov、ruff、build。
-- **测试面**：规格解析/合并、工件/门禁 schema 2 与严格 JUnit/JSON 报告、三轨生命周期、失败/超时/运行中变更、skip/zero tests、自审大小写变体、评审失效、findings 跨指纹生命周期与 owner 规则、基线快照/重叠 rebase/冲突、light 契约地板与轨道历史、deep 双评审人、单写者锁与 40 线程并发冲突、跨变更并发 archive 与全局锁/CAS、归档重跑与回滚、doctor 全字段/能力链/漂移、CLI 子进程与进程内路径。
+- **测试面**：规格解析/合并、工件/门禁 schema 2 与严格 JUnit/JSON 报告、三轨生命周期、失败/超时/运行中变更、skip/zero tests、自审大小写变体、评审失效、findings 跨指纹生命周期与 owner 规则、基线快照/重叠 rebase/冲突、light 只能 ADDED 与轨道历史/retrack 审计、deep 双评审人、单写者锁与 40 线程并发冲突、跨变更并发 archive 与全局锁/CAS、归档重跑与回滚、doctor 全字段/能力链/漂移、v0.2 真实旧归档兼容、只读 compatibility、CLI 子进程与进程内路径、发布文档契约。
 - **CI**：GitHub Actions 配置覆盖 Ubuntu/Windows × Python 3.11/3.12/3.13、lint、覆盖率、构建、轮子安装 smoke；**本地未运行远端 Actions**，首次远端运行前不应称跨平台全绿。
 - **依赖/许可**：原创代码 MIT；无上游代码打包；见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
@@ -182,8 +182,8 @@ spechelix/
 - `prove` 证明命令在当前输入上退出 0 且结构化报告绿色，**仍不证明测试 oracle 正确、需求完整或实现先红后绿**；LedgerLite 的独立评审已给出一次“13 tests 全绿却违反 AC”的真实案例。独立/对抗评审与后续迭代补强这一层。
 - 本地证据/评审/归档哈希是**防误用与防意外损坏**，不是抗拥有全仓库写权限者的外部公证；强信任须受保护分支、CI 重跑与身份隔离。
 - 全仓指纹在超大仓库可能昂贵；门禁输出全量读入内存后仅落盘尾部；无增量缓存。锁是本地单写者锁，不是跨主机分布式锁；崩溃遗留锁需人工移除。
-- v0.3 无上游导入器、自动语义风险分类器、撤回命令、RED/GREEN 同 oracle、变异探针、schema 迁移器、断电恢复日志；结构化 findings 已实现但不是身份认证，light 仍允许 ADDED 新需求与 AC 不变的措辞修改（初始误选 light 的责任仍在作者与评审）。
-- 旧 gates schema 1 不再被接受；升级迁移见 [`docs/usage.md`](docs/usage.md)，历史归档仍可读并由 `doctor` 校验。
+- v0.4 无上游导入器、自动语义风险分类器、撤回命令、RED/GREEN 同 oracle、变异探针、schema 迁移器、断电恢复日志；结构化 findings 已实现但不是身份认证，light **只能 ADDED 新需求**（初始误选 light 的责任仍在作者与评审；任何 MODIFIED/REMOVED 既有需求已由 `track-too-low` 强制升档）。
+- 旧 gates schema 1 不再被接受；升级迁移见 [`docs/usage.md`](docs/usage.md)，v0.1/v0.2 历史归档仍可读并由 `doctor` 校验（v0.2 兼容于 v0.4 恢复）。未实现与进入条件见 [`docs/roadmap.md`](docs/roadmap.md)。
 - 测试临时目录可能位于被父 `.gitignore` 忽略的路径；指纹只在工作区为 Git 顶层时使用 `git ls-files`，嵌套工作区改用确定性文件系统遍历（已修复并测试）。
 - 完整清单与威胁模型：[`docs/limitations.md`](docs/limitations.md)、[`SECURITY.md`](SECURITY.md)。
 

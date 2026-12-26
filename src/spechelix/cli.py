@@ -485,6 +485,35 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         f"  canonical capabilities: {len(result['canonical_capabilities'])}  "
         f"active changes: {result['active_changes']}  archived changes: {result['archived_changes']}"
     )
+    compatibility = result.get("compatibility")
+    if isinstance(compatibility, dict):
+        print(
+            f"  compatibility: {compatibility['status']} "
+            f"(project generator {compatibility.get('project_generator_version') or 'unknown'}, "
+            f"CLI {compatibility.get('cli_version')}; fingerprint policy "
+            f"{compatibility.get('fingerprint_policy_version')})"
+        )
+        if compatibility.get("active_gates_schemas"):
+            schemas = ", ".join(
+                f"schema {key}: {value}"
+                for key, value in compatibility["active_gates_schemas"].items()
+            )
+            print(f"    active gates: {schemas}")
+        if compatibility.get("archive_policy_versions"):
+            policies = ", ".join(
+                f"policy {key}: {value}"
+                for key, value in compatibility["archive_policy_versions"].items()
+            )
+            print(f"    archived manifests: {policies}")
+        if compatibility.get("legacy_reviews_without_findings"):
+            print(
+                "    legacy review records without findings fields: "
+                f"{compatibility['legacy_reviews_without_findings']} (still readable; no migration needed)"
+            )
+        for action in compatibility.get("recommended_actions") or []:
+            print(f"    [ACTION] {action}")
+        for note in compatibility.get("notes") or []:
+            print(f"    [INFO] {note}")
     for error in result["errors"]:
         print(f"  [ERROR] {error}")
     for warning in result["warnings"]:
