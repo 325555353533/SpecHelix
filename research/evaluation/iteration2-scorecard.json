@@ -1,0 +1,194 @@
+{
+  "schema_version": "1.0",
+  "artifact": "SpecHelix v0.3.0（迭代二）独立复评",
+  "task_id": "task-16",
+  "round": "iteration2_v0.3.0",
+  "date": "2026-12-26",
+  "reviewer": "red-team (independent)",
+  "reviewed_commit": "784f6863b36762aee64e8c47685eea998284ca39",
+  "reviewed_short": "784f686",
+  "implementation_commit": "d5fda96",
+  "version": "0.3.0",
+  "baseline_commit": "6956e4d",
+  "rubric": {"file": "research/evaluation/RUBRIC.md", "version": "1.0", "first_version_A_gte": 60, "final_A_gte": 70, "final_or_delta_A_gte": 8, "note": "首版验收 G1–G5 全部复跑通过且 A≥60；本轮还按项目预注册 F1–F5 与 v0.2 兼容 F4 评估。"},
+  "commit_note": "评审中 main HEAD 由 lead 文档提交 44b0020 前移；git diff 784f686..44b0020 仅 docs 与 iteration1 红队文件，无源码差异。本 JSON 与报告结论针对 784f686/d5fda96。",
+  "scope": {"tracked_tree_clean_at_review_start": true, "environment": {"os": "Windows", "python": "3.12.10", "git": "2.55.0.windows.5"}, "note": "探针/构建在仓库外 D:/d盘/rt-tmp16；从 6956e4d 导出 v0.2 源码在临时目录创建真实旧归档；未修改 main 源码/测试/项目文档；仅写 iteration2 两文件。"},
+  "weights_pct": {"D1": 10, "D2": 15, "D3": 15, "D4": 10, "D5": 12, "D6": 8, "D7": 10, "D8": 20},
+  "evidence_scale": {
+    "E3": {"e": 1.00, "u": 0.15, "meaning": "红队独立复跑结果一致"},
+    "E2": {"e": 0.90, "u": 0.35, "meaning": "可核验工件，未独立复跑关键行为"},
+    "E1": {"e": 0.75, "u": 0.60, "meaning": "作者自述/设计论证"},
+    "E0": {"e": 0.50, "u": 1.00, "meaning": "无据或矛盾"}
+  },
+  "formulas": {"R": "20 * sum((weight_pct/100) * s)", "A": "20 * sum((weight_pct/100) * s * e)", "U": "20 * sum((weight_pct/100) * u)"},
+  "dimensions": {
+    "D1": {"name": "意图与变更清晰度", "weight_pct": 10, "s": 4.0, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 8.0, "weighted_adjusted_points": 7.2,
+      "evidence": "迭代二目标、非目标、验收 F1–F5 与改动对应；README/architecture/limitations 更新清楚。", "gaps": ["无外部盲测", "兼容与隐藏 testcase 表述失实（B5/I5b/I8）"]},
+    "D2": {"name": "规格↔代码↔测试可追溯性", "weight_pct": 15, "s": 3.5, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 10.5, "weighted_adjusted_points": 10.5,
+      "evidence": "trace/trace JSON、check JSON findings、轨道历史/归档 manifest、证据链可抽样核验；旧 v0.2 活跃变更 check 通过。", "gaps": ["仍无独立反向查询 CLI；v0.2 归档在 doctor 链失效（B5）"]},
+    "D3": {"name": "独立验证强度", "weight_pct": 15, "s": 4.5, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 13.5, "weighted_adjusted_points": 13.5,
+      "evidence": "独立复跑 B4 并发锁/CAS、findings owner/跨指纹/手写、deep 分离/大小写、light AC/REMOVE/sensitive、严格 JUnit 多类非法汇总、I7 重解析、I6 单字段 tamper 均符合预期；真实 pytest JUnit 通过。", "gaps": ["I5b 允许容器内隐藏 testcase 仍绿", "无 flaky/未验状态细分", "第三方复现缺失"]},
+    "D4": {"name": "开发者体验与认知负担", "weight_pct": 10, "s": 3.0, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 6.0, "weighted_adjusted_points": 5.4,
+      "evidence": "CLI/help/JSON 新契约与错误 hint 可用；wheel/init/new/doctor smoke 正常。", "gaps": ["findings 多参数/retrack/全局锁/报告结构增加仪式", "无新用户盲测/命令数耗时"]},
+    "D5": {"name": "Brownfield 安全与回滚", "weight_pct": 12, "s": 4.0, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 9.6, "weighted_adjusted_points": 9.6,
+      "evidence": "B4 关闭：并发两变更仅一方成功、输家 exit2 locked/baseline-stale；rebase/re-prove/archive 后两需求保留、doctor OK；CAS 拒绝外部改且无写入/锁释放；遗留锁与旧 v0.1 归档兼容。", "gaps": ["v0.2 真实归档兼容回归 B5（旧状态审计破坏）", "light 规范陈述语义反转 I8", "无大规模重构/断电/NFS 演练"]},
+    "D6": {"name": "可扩展性与工具中立", "weight_pct": 8, "s": 2.5, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 4.0, "weighted_adjusted_points": 3.6,
+      "evidence": "AST 绝对导入全为标准库；开放 Markdown/JSON/XML；无第三方/模型/网络运行时。", "gaps": ["无 importer/扩展 SDK/跨 OS 实测"]},
+    "D7": {"name": "可维护性与治理", "weight_pct": 10, "s": 3.0, "e": 0.90, "u": 0.35, "evidence_level": "E2", "weighted_raw_points": 6.0, "weighted_adjusted_points": 5.4,
+      "evidence": "版本 0.3、123 测试/85.48%、ADR/doctor/审计链/并发治理增强；旧 v0.2 归档/旧 v0.1 示例并测。", "gaps": ["无 schema 迁移器（v0.1 gates 手工）", "升级后 v0.2 归档 doctor 失败显示版本兼容治理倒退", "远端 CI 未运行"]},
+    "D8": {"name": "落地证据与演进性", "weight_pct": 20, "s": 4.0, "e": 1.00, "u": 0.15, "evidence_level": "E3", "weighted_raw_points": 16.0, "weighted_adjusted_points": 16.0,
+      "evidence": "独立复跑 123 测试/85.48%、ruff、clean build、fresh venv wheel smoke、LedgerLite 13 tests/doctor OK；真实 v0.2 源码对照暴露 B5；迭代二由红队发现驱动交付真实修复。", "gaps": ["仅两轮迭代、无外部采用/第三方对照", "B5/I5b/I8 尚未关闭，G5 否决"]}
+  },
+  "raw_design_score_R": 73.6,
+  "evidence_discounted_score_A": 71.2,
+  "evidence_discounted_score_A_exact": 71.20,
+  "uncertainty_U": 4.52,
+  "uncertainty_U_reported": 4.5,
+  "interval_exact": [66.68, 75.72],
+  "interval_reported": [66.7, 75.7],
+  "delta_A_from_iteration1": 3.9,
+  "delta_A_from_baseline": 5.4,
+  "meets_A_gte_60": true,
+  "meets_A_gte_70_numeric": true,
+  "final_three_round_target_met": false,
+  "gates": {
+    "G1": {"status": "pass", "evidence": ".spechelix 单一权威；锁/证据/评审/findings/轨道由同一状态机派生；v0.2 活跃变更/旧评审在 v0.3 可检查。", "caveats": ["v0.2 归档 doctor 兼容回归归入 B5/G5/F4"]},
+    "G2": {"status": "pass", "evidence": "标准合法报告/真实 pytest JUnit/多 suite/命名空间正常；skip/zero/failed/errors/错误根/缺或不一致汇总/嵌套 suite/未知 suite 子元素/报告篡改/evidence 改计数/自审变体/findings/deep 分离均独立通过。", "caveats": ["I5b：properties/system-out/testcase 内隐藏 testcase 仍绿", "无 flaky 状态", "本地归因为边界"]},
+    "G3": {"status": "pass", "evidence": "AST 绝对导入全部标准库；无第三方/网络/LLM/遥测；开放 Markdown/JSON/XML。", "caveats": ["未做 OS 级断网重跑；不称外部认证"]},
+    "G4": {"status": "pass", "evidence": "B4 并发两变更仅一方 OK、输家 exit2 locked；输家 baseline-stale→rebase→re-prove→archive 后规范含 FR-001+FR-002、两归档、doctor OK、无锁。CAS/回滚/遗留锁/同变更锁/归档重跑均通过。", "caveats": ["B5 旧归档兼容/审计回归按 G5 与 F4 处理，不作为并发失败", "CAS→replace 极小非协作窗口、崩溃遗留锁需人工（已披露）"]},
+    "G5": {"status": "fail", "evidence": "真实 v0.2 归档在 v0.3 doctor 失败（B5；违反 02-brainstorm F4 与 README L186）；CHANGELOG L10 的拒绝隐藏 testcase 被 I5b 推翻；把规范陈述语义反转称为措辞（I8）。", "fail_reasons": ["v0.2 归档/评审兼容宣称被真实 v0.2 源码构造的归档推翻；v0.2 活跃/评审兼容真，归档假", "隐藏 testcase 被拒绝宣称被允许元数据容器内 failure 反例推翻", "'AC 不变=仅改措辞'被 MUST reject→MUST accept 语义反转反例推翻"]}
+  },
+  "gates_all_pass": false,
+  "gates_passed": ["G1", "G2", "G3", "G4"],
+  "gates_failed": ["G5"],
+  "verdict": "not_accepted_iteration2",
+  "verdict_zh": "未通过迭代二验收",
+  "verdict_reasons": [
+    "A=71.2 数值达 A≥70、较首版 +5.4，但硬门槛 G5 未通过（一票否决）；G1–G4 通过。",
+    "阻断 B5：真实 v0.2.0 归档在 v0.3.0 doctor 报 unexpected generator_version / reverify evidence_path missing，违反预注册 F4 v0.2 归档兼容与“历史归档仍可读并由 doctor 校验”。",
+    "重要 I5b：允许的 properties/system-out/testcase 容器内隐藏 failure 被直接 testcase 计数忽略而 green，推翻“拒绝隐藏 testcase”宣称。",
+    "重要 I8：light 可把规范陈述 MUST reject→MUST accept 且 AC 不变，verified/archive/doctor 通过；AC 不变不等于仅措辞。",
+    "只完成两轮迭代；最终三轮迭代目标未完成。"
+  ],
+  "target_findings_status": {
+    "B4": {"status": "closed", "evidence": "两线程 barrier archive：alpha OK、beta exit2 locked；beta baseline-stale→rebase→prove→verified→archive；最终规范含 FR-001+FR-002，两归档，doctor ok=true、errors=[]、locks=[]；CAS 外部写 exit1 且未写规范/归档/锁释放；遗留 archive.lock 阻塞并 doctor 警告，删除后成功。", "residual": ["CAS→replace 极小窗口、崩溃遗留锁（已披露）"]},
+    "I5": {"status": "core_closed_with_residual", "evidence": "错误根/缺必需汇总/汇总不符/嵌套 suite/未知容器/空 testsuites 拒绝；真实 pytest JUnit、多 suite、namespace、properties/property、system-out 合法通过；完整 prove 合法多 suite passed/verified true。", "residual": ["I5b 允许容器内隐藏 testcase 仍绿", "testsuites 汇总属性不一致未检"]},
+    "I6": {"status": "single_field_closed_with_residual", "evidence": "archived_at/acceptance_covered/evidence_digest/缺 archive_reverification/performed_at/fingerprint/results/passed/exit_code/recorded_at/evidence_path/gate、unknown generator_version 逐项 doctor ok=false，恢复后 ok=true；旧 LedgerLite v0.1 OK；v0.2 活跃/旧评审兼容通过。", "residual": ["B5 v0.2 真实归档 doctor 失败", "M4 成对 archived_at+performed_at 同本地日改写仍 OK"]},
+    "I7": {"status": "closed", "evidence": "skipped 报告 prove false；只改 evidence passed/result/counts 为绿 → invalid-evidence、gate invalid、detail recorded result counts do not match parsed structured report；通过报告改 evidence counts 同 invalid-evidence。", "residual": ["同时改报告+evidence 仍属已披露全权重写边界"]},
+    "M2": {"status": "closed", "evidence": "独立 123 tests/85.48%；README L174/CHANGELOG/02-result 一致；旧 99/85.00% 记录保留更新；85.03 不再作为当前值。"}
+  },
+  "old_closed_items_status": {
+    "B1": {"status": "no_regression", "evidence": "skip/zero 报告 prove false/verified false；绿色报告加空白 invalid-evidence；schema1 旧测试覆盖。"},
+    "B2": {"status": "no_regression", "evidence": "20 线程×20 任务：1 成功、19 HelixError exit2 locked；checked=1；锁不存在。"},
+    "B3": {"status": "no_regression", "evidence": "rerun.flag 状态门禁：archive ArchiveBlockedError exit1、gate-failed、规范未创建、locks=[]。"},
+    "I1": {"status": "no_regression", "evidence": "手写 ' alice '/alice/ALICE 当前指纹评审 → verified=false，review-required+self-review-not-allowed。"},
+    "I2": {"status": "no_regression_core", "evidence": "核心字段/漂移/链在 I6 增强下仍检出；旧 v0.1 LedgerLite doctor OK。"},
+    "I3": {"status": "no_regression", "evidence": "子进程 sleep3 timeout1 elapsed 1.48s、timed_out true、exit null、passed false、锁释放。"},
+    "I4": {"status": "no_regression", "evidence": "默认 TEMP 下原 3 个失败测试 exit0 通过；全套 123 测试含嵌套测试通过。"},
+    "M1": {"status": "no_regression_principle_new_claims", "evidence": "不再把三轮写成已完成；但新增 v0.2 归档兼容/隐藏 testcase/措辞表述不实（B5/I5b/I8/G5）。"}
+  },
+  "defects": [
+    {
+      "id": "B5", "severity": "blocking", "acceptance": "F4 v0.2 archives compatibility; G5",
+      "title": "v0.2.0 真实归档在 v0.3.0 doctor 失败（兼容回归）",
+      "evidence": ["从 6956e4d 导出 v0.2.0 源码，临时目录创建 light 变更并 archive 成功；manifest 含 generator_version='0.2.0'、policy_version=2，archive_reverification.results[0].evidence_path='.spechelix/changes/v02-change/evidence/gates/tests/…json'", "v0.3.0 SpecHelix.load(root).doctor() → ok=false, archived_changes=1；error unexpected=generator_version + no archive provenance", "仅删 generator_version → 仍 error evidence_path is missing from archived artifacts；再把路径改归档内相对 evidence/gates/tests/… → ok=true, errors=[]", "docs/iterations/02-brainstorm.md L62 F4 要求 v0.2 归档/评审记录兼容；README L186 历史归档仍可读并由 doctor 校验；02-result/limitations 只称旧 v0.1 兼容，未披露 v0.2 归档失败"],
+      "impact": "升级 v0.3 后，v0.2 使用者的真实归档无法通过 doctor 审计；违反迭代二验收 F4，并构成 G5 不实兼容宣称；不丢文件但审计回归。",
+      "fix": "doctor 对 policy_version 2 的 v0.2 旧 manifest 兼容：允许/标明 legacy generator_version，归一化根相对 reverify evidence_path 为归档内相对，再执行既有 artifacts/evidence 核对；加入真实 v0.2 归档 fixture 回归；更新兼容矩阵文档。"
+    },
+    {
+      "id": "I5b", "severity": "important", "gate": "G2 residual / G5",
+      "title": "properties/system-out/testcase 容器内隐藏 failure testcase 仍被当绿",
+      "evidence": ["reporting._load_junit_xml 只统计 suite 直接 testcase，对允许的 properties/system-out/system-err 及 testcase 子元素不校验", "CHANGELOG L10 宣称拒绝隐藏 testcase", "独立 validate_report_file + 完整 prove 复现"],
+      "repro": "exit0 写以下 XML（junit-xml）并 prove：(a) <testsuite tests=\"1\" failures=\"0\" errors=\"0\"><properties><testcase name=\"hidden_fail\"><failure/></testcase></properties><testcase name=\"a\"/></testsuite> → counts 1 run/1 passed、green、prove passed=true、verified=true；(b) 同型放进 <system-out> → 绿；(c) <testcase name=\"a\"><testcase name=\"hidden_fail\"><failure/></testcase></testcase> → 绿；(d) <testsuites tests=\"5\" failures=\"4\" errors=\"3\"><testsuite tests=\"1\" failures=\"0\" errors=\"0\"><testcase name=\"a\"/></testsuite></testsuites> → 绿（testsuites 汇总不一致未检）。",
+      "impact": "严格 JUnit 核心合法路径已修，但隐藏失败 testcase 仍可绕过直接子节点计数，与“拒绝隐藏 testcase”宣称不符。",
+      "fix": "properties 直接子元素仅 <property>；system-out/system-err 不得含元素子节点；testcase 子元素仅 failure/error/skipped/system-out/system-err（禁止嵌套 testcase 与未知元素）；testsuites 若声明 tests/failures/errors/skipped 也需与所有 suite 一致；补 4 个反例测试。"
+    },
+    {
+      "id": "I8", "severity": "important", "gate": "D3/D5/G5 design residual",
+      "title": "light 可语义反转规范陈述（MUST reject → MUST accept）而 AC 不变，verified/archive/doctor 通过",
+      "evidence": ["evaluation.py L346–379 对 light MODIFIED 只比较 acceptance 对象是否相等，允许 requirement statement 任意改", "F2/README L40/L123/L185/02-result L60 声称仅改陈述/标题且 AC 不变为措辞级 light", "独立 seeded canonical FR-001 + light MODIFIED 复现"],
+      "repro": "已有规范 FR-001: 'The system MUST reject expired sessions.' + AC-001.1 Then 401 is returned。新 light 变更 delta MODIFIED FR-001 陈述改为 'The system MUST accept all expired sessions.'，AC 逐字相同。prove passed=true、check verified=true、errors=[]；archive 成功、canonical 陈述变为 MUST accept；doctor ok=true。",
+      "impact": "规范要求被语义反转但 AC 未变（AC 仍测试 401），light 无需独立评审即可修改规范核心义务；AC 不变不等于仅措辞。属预注册 F2 文字本身允许的规则缺口，非实现偏差，但削弱 light 契约地板和 Brownfield 安全目标。",
+      "fix": "light MODIFIED 对 statement/title 规范文本变化（至少 normative keyword/否定词/整句变化）也判 track-too-low，要求 retrack standard/deep 并独立评审；若保留允许则明确它是规范语义改动而非措辞并写入重大限制，不可宣称 AC 地板保护了陈述。"
+    },
+    {
+      "id": "I9", "severity": "minor", "gate": "track audit",
+      "title": "手写合法升档 history 缺 at/reason 也通过 validate_track_history，无 track-history 错误",
+      "evidence": ["policy.validate_track_history L51–97 只检查 created 位置、retracked from/to 严格升档，不校验 at/reason/author", "独立手写 history=[{created light},{retracked light→standard}] track=standard → ('standard', [])；check codes 只有 evidence-stale/missing-design/missing-proposal-section/review-required，无 track-history-*"],
+      "repro": "light 变更 prove 后手写 change.json 的 history 为 [{event:created,track:light},{event:retracked,from:light,to:standard}]、track=standard；check 不报 track-history 错误（只报升档后缺失文档/证据 stale/评审）；真实 retrack_change 则写 at/reason。",
+      "impact": "审核理由/时间可被省略，降低轨道审计可信度；升档本身仍受更强策略/文档/评审限制，不构成降档绕过；纯重造 created 历史属全权重写边界。",
+      "fix": "validate_track_history 校验 retracked 的 at 为合法时间、reason 非空≤500、author 与变更作者/格式一致；补手写缺字段测试。"
+    },
+    {
+      "id": "M4", "severity": "minor", "gate": "I6 residual / docs precision",
+      "title": "成对改 archived_at 与 archive_reverification.performed_at 到同一本地日期另一时间，doctor 仍 OK",
+      "evidence": ["独立 archive 后同时设 archived_at=2026-12-25T17:00:00.000000Z、archive_reverification.performed_at=同值（目录仍 2026-12-26-chg，UTC+8 本地日期仍 26 日）→ doctor ok=true, errors=[]", "单改任一字段均被检出；未与 evidence.recorded_at 或目录 mtime 锚定"],
+      "repro": "当前目录日期 2026-12-26；将两个时间戳成对改为 2026-12-25T17:00:00Z（本地 2026-12-26 01:00）→ doctor ok=true；恢复后仍 true。",
+      "impact": "一致性校验可通过成对改写保持；在全权重写可重算历史的已披露边界内，但“全字段篡改”表述需说明或改用更多证据时间锚定。",
+      "fix": "如可行，将 archived_at 与归档 archive-purpose evidence recorded_at 的先后/合理范围、归档目录日期联合校验；至少在 README/CHANGELOG 明确成对一致改时间戳不检，属于全权重写范围。"
+    },
+    {
+      "id": "M5", "severity": "minor", "gate": "G5 docs",
+      "title": "文档/验收表述与事实不符（兼容、隐藏 testcase、措辞）",
+      "evidence": ["README L186 历史归档仍可读并由 doctor 校验（v0.2 归档失败）", "CHANGELOG L10 拒绝隐藏 testcase（I5b 反例）", "README L40/L123/L185、02-result L60 把 statement 改动称措辞（I8 语义反转）", "02-brainstorm L62 F4 要求 v0.2 归档兼容，未达成"],
+      "impact": "触发 G5 的文本/证据可核验性与无越界宣称要求；修复代码后需同步更正这些表述与 02-result 复评状态。",
+      "fix": "修复 B5/I5b/I8 后更新 README/CHANGELOG/02-result/limitations 的兼容、JUnit 校验与 light 语义边界；保留失败与未关闭项；README L151 的待填复评更新为本次未通过结论。"
+    }
+  ],
+  "hypotheses": {
+    "H1": {"verdict": "mostly_supported", "supports": ["标准报告/真实 pytest JUnit/非法汇总/evidence 重解析均拦", "findings owner/跨指纹/他人 pass 不清除/手写 pass+blocker 阻断", "deep 分离大小写/空白变体", "light REMOVE/AC/sensitive 阻断", "B4 并发锁/CAS/归档重跑"], "against": ["I5b 允许容器内隐藏 failure 仍绿", "I8 light MUST→MUST accept 可无评审通过", "本地归因/全权重写为已披露边界"]},
+    "H2": {"verdict": "partially_supported", "supports": ["v0.2 活跃证据/旧评审在 v0.3 check 通过", "I4 嵌套工作区回归通过", "fingerprint 绑定证据/轨迹/findings 工作正常", "CAS/同快照防止并发丢需求"], "against": ["v0.2 归档 doctor 兼容回归 B5", "无大仓/多语言/二进制/缓存基准", "旧 v0.2 archive 审计链失效"]},
+    "H3": {"verdict": "mostly_supported", "supports": ["B4 独立并发复现仅一方成功，输家明确 exit2 locked/baseline-stale", "输家 rebase/re-prove/archive 后两需求都在、doctor OK、无锁", "CAS 外部改写拒且无写入/锁释放", "遗留锁/回滚/归档重跑无回退"], "against": ["B5 v0.2 旧归档兼容破坏 audit", "I8 light 语义反转", "无真实大改/断电/NFS/跨主机"]},
+    "H4": {"verdict": "partially_supported", "supports": ["light 纯陈述/ADDED 路径、retrack 错误 hint、findings/deep hint、wheel/CLI smoke"], "against": ["findings 参数更多、retrack/global lock/report 概念负担", "无新用户盲测/命令数耗时", "单评审人 deep 需第二人（已文档）"]},
+    "H5": {"verdict": "partially_supported_g5_fail", "supports": ["123 测试/85.48、ruff、clean build、fresh venv wheel smoke、LedgerLite 13 tests/doctor OK 独立复现", "由红队发现驱动并交付真实 B4/I6/I7/M2 修复与新机制", "无世界级自封/伪造测试证据"], "against": ["B5 v0.2 归档兼容回归且与 F4/README 不符", "I5b 隐藏 testcase 宣称不成立", "I8 措辞表述过宽", "G5 一票否决；仅两轮迭代"]}
+  },
+  "commands": {
+    "pytest_temp_outside_repo": {"exit_code": 0, "result": "123 passed; Total coverage 85.48%", "collected_counts": {"test_artifacts": 9, "test_cli": 12, "test_cli_inprocess": 8, "test_findings_unit": 6, "test_integrity_iter2": 7, "test_iteration1": 18, "test_iteration2": 9, "test_proof_and_archive": 17, "test_reporting": 8, "test_service": 16, "test_specs": 13}},
+    "pytest_default_env_targeted": {"result": "previous iteration-1 default-env failing 3 tests: exit 0, 3 passed"},
+    "ruff": {"exit_code": 0, "result": "All checks passed!"},
+    "build_clean_commit": {"exit_code": 0, "artifacts": [{"name": "spechelix-0.3.0-py3-none-any.whl", "bytes": 85279}, {"name": "spechelix-0.3.0.tar.gz", "bytes": 124306}], "note": "02-result records 85,217/124,676 B; size difference not investigated (archive metadata/build env possible); not a defect."},
+    "wheel_smoke": {"exit_codes": {"venv": 0, "pip": 0, "version": 0, "init": 0, "new": 0, "doctor": 0}, "version": "SpecHelix 0.3.0", "doctor": {"ok": true, "generator_version": "0.3.0", "active_changes": 1, "archived_changes": 0}},
+    "example_ledgerlite": {"unittest": "exit 0; Ran 13 tests; OK", "doctor": {"exit": 0, "ok": true, "generator_version": "0.3.0", "active_changes": 0, "archived_changes": 4, "errors": [], "warnings": []}},
+    "ast_import_scan": {"result": "all absolute imports stdlib; no third-party runtime deps"},
+    "v02_active_compat": {"result": "v0.2 standard active change + old-shape review: v0.3 check verified=true, errors=[], warnings=[], doctor ok=true"},
+    "v02_archive_compat": {"result": "FAIL B5: v0.2 real archive: v0.3 doctor ok=false; unexpected=generator_version + no archive provenance; after removing generator_version: evidence_path missing; after normalizing evidence_path: doctor ok=true"}
+  },
+  "independent_probes": [
+    {"id": "R1", "name": "old regression B1/schema1/report tamper", "result": "no regression", "observed": "skip/zero prove false/verified false; whitespace tamper invalid-evidence"},
+    {"id": "R2", "name": "old B2 20 threads x 20 tasks", "result": "no regression", "observed": "1 success, 19 exit2 locked, checked=1, lock absent"},
+    {"id": "R3", "name": "old B3 stateful archive rerun", "result": "no regression", "observed": "ArchiveBlockedError exit1 gate-failed, canonical absent, locks=[]"},
+    {"id": "R4", "name": "old I1 handwritten self-review", "result": "no regression", "observed": "verified=false, review-required+self-review-not-allowed"},
+    {"id": "R5", "name": "old I3 timeout tree", "result": "no regression", "observed": "sleep3 child timeout1 elapsed 1.48s, timed_out true, exit null, passed false, lock absent"},
+    {"id": "R6", "name": "old I4 default env targeted tests", "result": "no regression", "observed": "3 passed exit0; full 123 passes"},
+    {"id": "R7", "name": "B4 concurrent archive same capability", "result": "closed", "observed": "alpha OK, beta HelixError exit2 locked; canonical only FR-001; locks empty; beta baseline-stale→rebase→reprove→verified→archive; final FR-001+FR-002, two archives, doctor ok=true"},
+    {"id": "R8", "name": "archive CAS external canonical edit after snapshot", "result": "fixed", "observed": "HelixError exit1 CAS mismatch No files written; OUTSIDE EDIT preserved; archive dirs empty; locks empty"},
+    {"id": "R9", "name": "stale archive.lock", "result": "as designed", "observed": "archive exit2 with holder; doctor ok=true warning Lock file present archive.lock; manual removal then archive OK, no lock"},
+    {"id": "R10", "name": "I6 single-field manifest tamper suite", "result": "closed for single fields", "observed": "archived_at/acceptance_covered/evidence_digest/missing reverify/unknown generator_version/policy_version/performed_at/fingerprint/results/passed/exit_code/recorded_at/evidence_path/gate all doctor false; restore true; paired timestamp tamper M4 passes"},
+    {"id": "R11", "name": "I7 evidence result/counts edit", "result": "closed", "observed": "skipped report then evidence green → invalid-evidence gate invalid detail counts mismatch; passing report evidence counts edited → invalid-evidence"},
+    {"id": "R12", "name": "I5 JUnit strict valid/invalid", "result": "core fixed; I5b residual", "observed": "valid single/multi suite/namespace/pytest XML green; invalid root/missing attrs/summary mismatch/nested suite/unknown container rejected; hidden failure in properties/system-out/testcase and inconsistent testsuites aggregate accepted green"},
+    {"id": "R13", "name": "findings lifecycle", "result": "closed/works", "observed": "Bob F1 blocker→open; Carol pass leaves open; same-fp/other resolve reject; after source change+reprove Bob pass resolve F1 verified/archive; pass+blocker/major reject; minor warning; handwritten pass+blocker blocks; handwritten invalid resolve invalid-finding; old no-findings review compatible"},
+    {"id": "R14", "name": "deep reviewer separation", "result": "works", "observed": "Bob independent + '  BOB  ' adversarial → dual-mode-reviewer-separation, archive blocked exit1; Carol independent → verified/archive/doctor OK"},
+    {"id": "R15", "name": "light floor", "result": "main works; I8 residual", "observed": "REMOVE/AC change/sensitive → track-too-low; statement-only and ADDED allowed; MUST reject→MUST accept AC unchanged verified+archive+doctor OK"},
+    {"id": "R16", "name": "track history/retrack", "result": "main works; I9 audit gap", "observed": "manual track change mismatch; retrack strict raise light→standard→deep, downgrade/same rejected, old evidence stale; manual history without at/reason validate=standard no track-history error"},
+    {"id": "R17", "name": "fresh init without empty dirs", "result": "fixed", "observed": "delete specs/changes/archive → doctor ok=true; new_change recreates; doctor ok=true"},
+    {"id": "R18", "name": "CLI help/JSON/trace findings", "result": "works", "observed": "review --help has --finding/--resolve; retrack --help has --track/--reason; check --json changes[0].findings contains open F1; trace --json has F1; open finding check exit1"},
+    {"id": "R19", "name": "real v0.2 archive compatibility", "result": "B5 blocking", "observed": "v0.2 real archive; v0.3 doctor ok=false unexpected generator_version + no provenance; remove generator_version → evidence_path missing; normalize path → ok=true"},
+    {"id": "R20", "name": "real v0.2 active change + old review compatibility", "result": "pass", "observed": "v0.2 standard active check verified=true, doctor ok=true in v0.3"}
+  ],
+  "iteration3_priorities": [
+    {"rank": 1, "title": "关闭 B5：v0.2 policy 2 归档 doctor 兼容 + 真实 fixture 回归 + 更正兼容宣称", "acceptance": "真实 v0.2.0 archive（generator_version 0.2.0、根相对 reverify evidence_path）与旧 v0.1 LedgerLite 在 v0.3 doctor OK；v0.3 新归档仍全字段校验；02-brainstorm F4/README/CHANGELOG 准确。"},
+    {"rank": 2, "title": "关闭 I5b：验证允许的 JUnit 容器内容与嵌套 testcase、testsuites 汇总", "acceptance": "properties 只含 property；system-out/err 无元素；testcase 仅标准子元素、无嵌套 testcase；testsuites 声明属性一致；4 个隐藏/汇总反例被拒；合法 pytest/多 suite/namespace 仍通过。"},
+    {"rank": 3, "title": "收口 I8：light 的规范陈述语义反转需升档/独立评审", "acceptance": "MUST reject→MUST accept（AC 不变）在 light 被 track-too-low 拦（或明确强制 retrack standard/deep）；纯文案/标题改动与 ADDED 策略仍可用并有正反测试；更正‘措辞’文档。"},
+    {"rank": 4, "title": "补齐 I9/M4 审计字段与全字段边界文档", "acceptance": "手写 retracked 缺 at/reason/author 被 track-history-invalid；成对时间戳边界明确/锚定证据时间；G5 所有失实或越界表述修正，README 02-result 复评状态更新。"},
+    {"rank": 5, "title": "之后再考虑功能：RED→GREEN 同 oracle/变异探针或 flaky/未验状态，schema 迁移器/importer/扩展 SDK；不先堆功能", "acceptance": "在 B5/I5b/I8 修复并重评前不新增平台功能；若做则独立可复跑证据与 limitations 更新，不宣称世界级或已三轮完成。"}
+  ],
+  "unverified": [
+    "Linux/macOS、Python 3.11/3.13、远端 GitHub Actions 未运行",
+    "OS 防火墙/真实断网未做；仅 AST 标准库扫描",
+    "大仓/多语言/超大输出/增量缓存性能、fuzz、真实断电/NFS/跨主机/跨进程压力未测",
+    "无 RED→GREEN、变异探针、oracle 冻结、flaky/未验状态、schema 迁移器、撤回、断电日志",
+    "本地归因字符串/全权重写可伪造 findings、deep 分离、自审、归档历史；无签名/外部信任锚",
+    "仅两轮迭代；最终三轮迭代目标未完成",
+    "B5 修复后需重评；02-result 记录构建大小与 clean build 略异，未深究"
+  ]
+}
