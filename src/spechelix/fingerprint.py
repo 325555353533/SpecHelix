@@ -14,7 +14,11 @@ import json
 import os
 import shutil
 import subprocess
-from dataclasses import dataclass
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +54,72 @@ _EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
 _GIT_TIMEOUT = 20
 
 
+@dataclass(slots=True)
+class FingerprintDiagnostics:
+    """Opt-in observations for one or more fingerprint computations.
+
+    Only categories and counts are recorded -- never raw commands,
+    environment variables or file contents.  Stage timings overlap (for
+    example ``total`` contains every other stage) and must not be summed.
+    """
+
+    git_subprocess_count: int = 0
+    git_subcommands: dict[str, int] = field(default_factory=dict)
+    timings_ms: dict[str, float] = field(default_factory=dict)
+    compute_calls: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "git_subprocess_count": self.git_subprocess_count,
+            "git_subcommands": dict(sorted(self.git_subcommands.items())),
+            "timings_ms": dict(sorted(self.timings_ms.items())),
+            "compute_calls": self.compute_calls,
+            "timings_note": "stage timings overlap and must not be added",
+        }
+
+
+_FINGERPRINT_DIAGNOSTICS: ContextVar[FingerprintDiagnostics | None] = ContextVar(
+    "spechelix_fingerprint_diagnostics", default=None
+)
+
+
+@contextmanager
+def fingerprint_diagnostics() -> Iterator[FingerprintDiagnostics]:
+    """Collect fingerprint observations in *this* context only.
+
+    The previous context value is restored in ``finally`` so nested contexts,
+    exceptions and the next call never leak state into one another.
+    """
+
+    diagnostics = FingerprintDiagnostics()
+    token = _FINGERPRINT_DIAGNOSTICS.set(diagnostics)
+    try:
+        yield diagnostics
+    finally:
+        _FINGERPRINT_DIAGNOSTICS.reset(token)
+
+
+def _add_timing(diagnostics: FingerprintDiagnostics | None, stage: str, started_ns: int) -> None:
+    if diagnostics is None:
+        return
+    elapsed_ms = (time.perf_counter_ns() - started_ns) / 1_000_000
+    diagnostics.timings_ms[stage] = diagnostics.timings_ms.get(stage, 0.0) + elapsed_ms
+
+
+def _git_category(args: list[str]) -> str:
+    if args[:2] == ["rev-parse", "--show-toplevel"]:
+        return "top_level_probe"
+    if args[:1] == ["ls-files"]:
+        return "ls_files"
+    if args == ["rev-parse", "HEAD"]:
+        return "head"
+    if args == ["rev-parse", "--abbrev-ref", "HEAD"]:
+        return "branch"
+    if args[:1] == ["status"]:
+        return "status"
+    return "other"
+
+
 @dataclass(frozen=True, slots=True)
 class Fingerprint:
     digest: str
@@ -73,6 +143,11 @@ def _run_git(root: Path, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> sub
     git = shutil.which("git")
     if git is None:
         return None
+    diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
+    if diagnostics is not None:
+        category = _git_category(args)
+        diagnostics.git_subprocess_count += 1
+        diagnostics.git_subcommands[category] = diagnostics.git_subcommands.get(category, 0) + 1
     try:
         return subprocess.run(
             [git, "-C", str(root), *args],
@@ -104,6 +179,24 @@ def _is_git_repo(root: Path) -> bool:
 
 
 def list_source_files(root: Path) -> list[str]:
+    """List source files relative to *root* as sorted POSIX paths.
+
+    Git-aware when available: tracked + untracked non-ignored files. Falls back
+    to a deterministic directory walk outside git. ``.spechelix`` and common
+    build/VCS directories are always excluded.
+    """
+
+    diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
+    if diagnostics is None:
+        return _list_source_files(root)
+    started_ns = time.perf_counter_ns()
+    try:
+        return _list_source_files(root)
+    finally:
+        _add_timing(diagnostics, "enumerate", started_ns)
+
+
+def _list_source_files(root: Path) -> list[str]:
     """List source files relative to *root* as sorted POSIX paths.
 
     Git-aware when available: tracked + untracked non-ignored files. Falls back
@@ -166,11 +259,14 @@ def hash_source_tree(root: Path) -> tuple[str, int]:
     root = root.resolve()
     digest = hashlib.sha256()
     files = list_source_files(root)
+    diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
+    started_ns = time.perf_counter_ns() if diagnostics is not None else 0
     for rel in files:
         digest.update(rel.encode("utf-8", errors="surrogateescape"))
         digest.update(b"\0")
         digest.update(_hash_file_for_fingerprint(root / rel).encode("ascii"))
         digest.update(b"\0")
+    _add_timing(diagnostics, "content_hash", started_ns)
     return digest.hexdigest(), len(files)
 
 
@@ -225,7 +321,12 @@ def compute_fingerprint(root: Path, change_dir: Path, manifest: ChangeManifest) 
 
     root = root.resolve()
     change_dir = change_dir.resolve()
+    diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
+    total_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
+    if diagnostics is not None:
+        diagnostics.compute_calls += 1
     code_digest, file_count = hash_source_tree(root)
+    binding_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
 
     specs_dir = change_dir / "specs"
     spec_entries: list[dict[str, Any]] = []
@@ -257,10 +358,15 @@ def compute_fingerprint(root: Path, change_dir: Path, manifest: ChangeManifest) 
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     digest = hashlib.sha256(encoded).hexdigest()
+    _add_timing(diagnostics, "binding", binding_started_ns)
+    git_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
+    git = git_snapshot(root)
+    _add_timing(diagnostics, "git_audit", git_started_ns)
+    _add_timing(diagnostics, "total", total_started_ns)
     return Fingerprint(
         digest=digest,
         code_digest=code_digest,
         file_count=file_count,
         track=manifest.track,
-        git=git_snapshot(root),
+        git=git,
     )

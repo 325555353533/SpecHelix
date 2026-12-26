@@ -66,3 +66,4 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["SIM117", "B011"]
+"tests/fixtures/v03_archive/**" = ["E401", "I001"]

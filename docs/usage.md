@@ -163,6 +163,20 @@ The system MUST reject session tokens after their expiry time.
 
 全局：`-C/--root <dir>`，`--version`，`--help`。
 
+### 指纹诊断（v0.5.0 PR-01，默认关闭）
+
+`spechelix --diagnostics <command> …` 开启一次指纹观测（全局旗标放在子命令之前）。不加该旗标时不读计时器、不输出、返回值与 JSON 均不变。开启后在 stderr 追加一行 JSON：
+
+```text
+{"fingerprint_diagnostics": {"compute_calls": 1, "git_subprocess_count": 6, "git_subcommands": {"branch": 1, "head": 1, "ls_files": 1, "status": 1, "top_level_probe": 2}, "timings_ms": {"enumerate": 12.3, "content_hash": 4.5, "binding": 0.8, "git_audit": 9.1, "total": 28.4}, "timings_note": "stage timings overlap and must not be added"}}
+```
+
+- `git_subcommands` 按类别计数：`top_level_probe`、`ls_files`、`head`、`branch`、`status`、`other`；只记类别与次数，不记原始命令、环境或文件内容。
+- `timings_ms` 是各阶段累计毫秒。阶段之间存在包含关系（`total` 包含其他阶段，`enumerate` 与 `content_hash` 分别计时），**不可相加**。
+- 正常路径 stderr 只有这一行；错误路径保留既有错误文字与退出码，最后一行仍是诊断 JSON；stdout 的 `--json` 仍可独立解析。
+- Python API：`with fingerprint_diagnostics() as diag:` 后用 `diag.to_dict()` 读取；嵌套上下文、异常与下一次调用互不串数据。
+- 诊断只帮助定位（例如 10k 文件 p95 的耗时在枚举或 Git 子进程），不是性能验收的唯一证据，也不改变 `digest`/`code_digest` 的语义。
+
 ### JSON 输出速览
 
 - `new --json`: `{ok, change: ChangeReport}`

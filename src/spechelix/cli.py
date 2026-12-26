@@ -17,6 +17,7 @@ from typing import Any
 
 from . import __version__
 from .errors import ArchiveBlockedError, HelixError
+from .fingerprint import fingerprint_diagnostics
 from .models import TRACKS
 from .service import SpecHelix
 from .util import find_project_root
@@ -547,6 +548,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--root",
         help="Repository root (default: current directory, or nearest initialized parent for project commands).",
     )
+    parser.add_argument(
+        "--diagnostics",
+        action="store_true",
+        help="Emit fingerprint diagnostics as one JSON line on stderr (off by default).",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("init", help="Initialize SpecHelix in a repository (or refresh generated adapters with --force).")
@@ -638,14 +644,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if callable(reconfigure):
-            with contextlib.suppress(ValueError, OSError):
-                reconfigure(errors="replace")
-    parser = build_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
+def _run_command(args: argparse.Namespace) -> int:
     try:
         return int(args.func(args))
     except HelixError as exc:
@@ -654,6 +653,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            with contextlib.suppress(ValueError, OSError):
+                reconfigure(errors="replace")
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    if not getattr(args, "diagnostics", False):
+        return _run_command(args)
+    with fingerprint_diagnostics() as diagnostics:
+        code = _run_command(args)
+    payload = {"fingerprint_diagnostics": diagnostics.to_dict()}
+    print(json.dumps(payload, ensure_ascii=True, sort_keys=True), file=sys.stderr)
+    return code
 
 
 if __name__ == "__main__":  # pragma: no cover

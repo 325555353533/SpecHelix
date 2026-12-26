@@ -1,0 +1,56 @@
+{
+  "acceptance": [
+    "AC-001.1"
+  ],
+  "change_id": "v03-change",
+  "code_digest": "15163ecb15f38dcbedb451a9dd4f2eb5e31e112de81be3c31ab79ed42d6b20c8",
+  "command": "D:\\d盘\\spechelix\\.venv\\Scripts\\python.exe _run_test_gate.py check.py .spechelix/changes/v03-change/evidence/reports/tests.json",
+  "duration_ms": 328,
+  "exit_code": 0,
+  "fingerprint": "1996073b16594fbef17ae51d77032324b56998b86464b677f8936a58d60f5778",
+  "fingerprint_after": "1996073b16594fbef17ae51d77032324b56998b86464b677f8936a58d60f5778",
+  "fingerprint_changed": false,
+  "gate_id": "tests",
+  "git": {
+    "branch": null,
+    "changed_files": [],
+    "dirty": null,
+    "head": null,
+    "is_repo": false
+  },
+  "output": {
+    "stderr_bytes": 0,
+    "stderr_lines": 0,
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_tail": "",
+    "stderr_tail_truncated": false,
+    "stdout_bytes": 19,
+    "stdout_lines": 1,
+    "stdout_sha256": "841efe27ac6174f9b7943fe938a1d0682d305704fce456f1c1d26e02f838cea7",
+    "stdout_tail": "all checks passed\r\n",
+    "stdout_tail_truncated": false
+  },
+  "passed": true,
+  "policy_version": 2,
+  "purpose": "prove",
+  "recorded_at": "2026-12-26T12:16:32.085257Z",
+  "report": {
+    "format": "spechelix-json",
+    "path": "evidence/reports/tests.json",
+    "sha256": "d7b856846650ba3f85728bddbb1d3493f7d7c223f2ad3aca534081109c2600b6"
+  },
+  "result": {
+    "tests_errors": 0,
+    "tests_failed": 0,
+    "tests_passed": 1,
+    "tests_run": 1,
+    "tests_skipped": 0
+  },
+  "result_error": null,
+  "result_ok": true,
+  "schema_version": 1,
+  "started_at": "2026-12-26T12:16:32.085257Z",
+  "timed_out": false,
+  "timeout_seconds": 300,
+  "track": "standard"
+}

@@ -1,0 +1,19 @@
+{
+  "change_id": "v03-change",
+  "findings": [],
+  "fingerprint": "1996073b16594fbef17ae51d77032324b56998b86464b677f8936a58d60f5778",
+  "git": {
+    "branch": null,
+    "changed_files": [],
+    "dirty": null,
+    "head": null,
+    "is_repo": false
+  },
+  "mode": "independent",
+  "notes": "Checked every acceptance criterion, reviewed the diff, and inspected fresh evidence. Residual risk: test oracle is limited to the stated scenarios.",
+  "recorded_at": "2026-12-26T12:16:33.067845Z",
+  "resolves": [],
+  "reviewer": "Independent Reviewer",
+  "schema_version": 1,
+  "verdict": "pass"
+}

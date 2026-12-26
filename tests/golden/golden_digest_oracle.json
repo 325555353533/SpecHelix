@@ -1,0 +1,1734 @@
+{
+  "archives": {
+    "clean": {
+      "v01_ledgerlite": {
+        "doctor": {
+          "active_changes": 0,
+          "archived_changes": 4,
+          "canonical_capabilities": [
+            "ledger"
+          ],
+          "compatibility": {
+            "active_changes": 0,
+            "active_gates_schemas": {},
+            "archive_policy_versions": {
+              "1": 4
+            },
+            "archived_changes": 4,
+            "cli_version": "0.4.0",
+            "fingerprint_policy_version": 2,
+            "generator_matches_cli": true,
+            "legacy_archives_without_reverification": 4,
+            "legacy_reviews_without_findings": 0,
+            "notes": [
+              "4 archive(s) use the legacy v0.1 read-only format without archive_reverification; they remain verifiable by doctor and are never migrated automatically."
+            ],
+            "project_generator_version": "0.4.0",
+            "recommended_actions": [],
+            "status": "current",
+            "unsupported_items": []
+          },
+          "errors": [],
+          "generator_version": "0.4.0",
+          "ok": true,
+          "project": "LedgerLite",
+          "warnings": []
+        },
+        "fixture": "examples/ledgerlite"
+      },
+      "v02_archive": {
+        "doctor": {
+          "active_changes": 0,
+          "archived_changes": 1,
+          "canonical_capabilities": [
+            "legacy"
+          ],
+          "compatibility": {
+            "active_changes": 0,
+            "active_gates_schemas": {},
+            "archive_policy_versions": {
+              "2": 1
+            },
+            "archived_changes": 1,
+            "cli_version": "0.4.0",
+            "fingerprint_policy_version": 2,
+            "generator_matches_cli": false,
+            "legacy_archives_without_reverification": 0,
+            "legacy_reviews_without_findings": 0,
+            "notes": [],
+            "project_generator_version": "0.2.0",
+            "recommended_actions": [
+              "Project generator is 0.2.0; CLI is 0.4.0. Review docs/compatibility.md; refresh managed agent files explicitly with 'spechelix init --force' if appropriate (does not migrate gates or evidence)."
+            ],
+            "status": "update-available",
+            "unsupported_items": []
+          },
+          "errors": [],
+          "generator_version": "0.4.0",
+          "ok": true,
+          "project": "V02 Legacy",
+          "warnings": [
+            "Archive '2026-12-26-v02-change' carries the legacy v0.2 informational generator_version '0.2.0'; it is tolerated for backward compatibility and is not independently verifiable."
+          ]
+        },
+        "fixture": "tests/fixtures/v02_archive"
+      },
+      "v03_archive": {
+        "doctor": {
+          "active_changes": 0,
+          "archived_changes": 1,
+          "canonical_capabilities": [
+            "core"
+          ],
+          "compatibility": {
+            "active_changes": 0,
+            "active_gates_schemas": {},
+            "archive_policy_versions": {
+              "2": 1
+            },
+            "archived_changes": 1,
+            "cli_version": "0.4.0",
+            "fingerprint_policy_version": 2,
+            "generator_matches_cli": false,
+            "legacy_archives_without_reverification": 0,
+            "legacy_reviews_without_findings": 0,
+            "notes": [],
+            "project_generator_version": "0.3.0",
+            "recommended_actions": [
+              "Project generator is 0.3.0; CLI is 0.4.0. Review docs/compatibility.md; refresh managed agent files explicitly with 'spechelix init --force' if appropriate (does not migrate gates or evidence)."
+            ],
+            "status": "update-available",
+            "unsupported_items": []
+          },
+          "errors": [],
+          "generator_version": "0.4.0",
+          "ok": true,
+          "project": "v03 archive fixture",
+          "warnings": []
+        },
+        "fixture": "tests/fixtures/v03_archive"
+      }
+    },
+    "corrupt": {
+      "v01_tasks_tampered": {
+        "doctor": {
+          "active_changes": 0,
+          "archived_changes": 4,
+          "canonical_capabilities": [
+            "ledger"
+          ],
+          "compatibility": {
+            "active_changes": 0,
+            "active_gates_schemas": {},
+            "archive_policy_versions": {
+              "1": 4
+            },
+            "archived_changes": 4,
+            "cli_version": "0.4.0",
+            "fingerprint_policy_version": 2,
+            "generator_matches_cli": true,
+            "legacy_archives_without_reverification": 4,
+            "legacy_reviews_without_findings": 0,
+            "notes": [
+              "4 archive(s) use the legacy v0.1 read-only format without archive_reverification; they remain verifiable by doctor and are never migrated automatically."
+            ],
+            "project_generator_version": "0.4.0",
+            "recommended_actions": [],
+            "status": "current",
+            "unsupported_items": []
+          },
+          "errors": [
+            "Archive '2026-12-25-add-category-budgets' integrity check failed (modified=['tasks.md']).",
+            "Archive '2026-12-25-clarify-amount-error' breaks the canonical chain for 'ledger': specs_before does not match the previous specs_after."
+          ],
+          "generator_version": "0.4.0",
+          "ok": false,
+          "project": "LedgerLite",
+          "warnings": []
+        },
+        "mutation": "append b'tamper\\n' to the first archive's tasks.md",
+        "source": "examples/ledgerlite"
+      },
+      "v02_tasks_tampered": {
+        "doctor": {
+          "active_changes": 0,
+          "archived_changes": 1,
+          "canonical_capabilities": [
+            "legacy"
+          ],
+          "compatibility": {
+            "active_changes": 0,
+            "active_gates_schemas": {},
+            "archive_policy_versions": {
+              "2": 1
+            },
+            "archived_changes": 1,
+            "cli_version": "0.4.0",
+            "fingerprint_policy_version": 2,
+            "generator_matches_cli": false,
+            "legacy_archives_without_reverification": 0,
+            "legacy_reviews_without_findings": 0,
+            "notes": [],
+            "project_generator_version": "0.2.0",
+            "recommended_actions": [
+              "Project generator is 0.2.0; CLI is 0.4.0. Review docs/compatibility.md; refresh managed agent files explicitly with 'spechelix init --force' if appropriate (does not migrate gates or evidence)."
+            ],
+            "status": "update-available",
+            "unsupported_items": []
+          },
+          "errors": [
+            "Archive '2026-12-26-v02-change' integrity check failed (modified=['tasks.md']).",
+            "Canonical capability 'legacy' has no archive provenance; canonical specs may only change through archive."
+          ],
+          "generator_version": "0.4.0",
+          "ok": false,
+          "project": "V02 Legacy",
+          "warnings": [
+            "Archive '2026-12-26-v02-change' carries the legacy v0.2 informational generator_version '0.2.0'; it is tolerated for backward compatibility and is not independently verifiable."
+          ]
+        },
+        "mutation": "append b'tamper\\n' to the first archive's tasks.md",
+        "source": "tests/fixtures/v02_archive"
+      },
+      "v03_tasks_tampered": {
+        "doctor": {
+          "active_changes": 0,
+          "archived_changes": 1,
+          "canonical_capabilities": [
+            "core"
+          ],
+          "compatibility": {
+            "active_changes": 0,
+            "active_gates_schemas": {},
+            "archive_policy_versions": {
+              "2": 1
+            },
+            "archived_changes": 1,
+            "cli_version": "0.4.0",
+            "fingerprint_policy_version": 2,
+            "generator_matches_cli": false,
+            "legacy_archives_without_reverification": 0,
+            "legacy_reviews_without_findings": 0,
+            "notes": [],
+            "project_generator_version": "0.3.0",
+            "recommended_actions": [
+              "Project generator is 0.3.0; CLI is 0.4.0. Review docs/compatibility.md; refresh managed agent files explicitly with 'spechelix init --force' if appropriate (does not migrate gates or evidence)."
+            ],
+            "status": "update-available",
+            "unsupported_items": []
+          },
+          "errors": [
+            "Archive '2026-12-26-v03-change' integrity check failed (modified=['tasks.md']).",
+            "Canonical capability 'core' has no archive provenance; canonical specs may only change through archive."
+          ],
+          "generator_version": "0.4.0",
+          "ok": false,
+          "project": "v03 archive fixture",
+          "warnings": []
+        },
+        "mutation": "append b'tamper\\n' to the first archive's tasks.md",
+        "source": "tests/fixtures/v03_archive"
+      }
+    }
+  },
+  "cases": {
+    "GD-01": {
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "2a0698ee9e961aeebcd663e93202e922a0fb733a27f458b85e0dfbd75a0d9f5f",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".hidden",
+                "sha256": "e084a3683ef795d1cdbf5e9b253f2ca1f783ae0d0d6e47e419acbbc4fc80bbfa"
+              },
+              {
+                "kind": "file",
+                "path": "A.txt",
+                "sha256": "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060"
+              },
+              {
+                "kind": "file",
+                "path": "a/z.py",
+                "sha256": "24c0045008987b31663f0949e1b6beb0a9c99193ebb17efde9500b27be0393d8"
+              },
+              {
+                "kind": "file",
+                "path": "b.py",
+                "sha256": "82c7d03cf7d6e5cc3841b979771f5f96bf8027998aa39f3a800283df32b185d4"
+              },
+              {
+                "kind": "file",
+                "path": "deep/nested/leaf.txt",
+                "sha256": "26d0bac9f0c7a35b2f3322a0f4ad4517265f56b2c0f4b2ed7cb5cbd30c5868e2"
+              },
+              {
+                "kind": "file",
+                "path": "space name.txt",
+                "sha256": "9d39745403e5faf662463b32d613eedf45037d0180983ae8bc87f538cf0c9653"
+              },
+              {
+                "kind": "file",
+                "path": "sub/keep.py",
+                "sha256": "63cf30a5e0b0f18b7d62ccb7adfd4cb528f36200f10c0cf2399b4496490e6087"
+              }
+            ],
+            "evidence_binding_digest": "7daed9e2cf4caeeb1469654667a38167cd93d74e5cc680314cb4b381a7034537",
+            "file_count": 7,
+            "paths": [
+              ".hidden",
+              "A.txt",
+              "a/z.py",
+              "b.py",
+              "deep/nested/leaf.txt",
+              "space name.txt",
+              "sub/keep.py"
+            ]
+          },
+          "id": "base"
+        }
+      ]
+    },
+    "GD-01N": {
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "420c53c5bafe2e6d1156ac7e29df5356d3e5d22bbb47bedc4ce9032e93c2b747",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".dot",
+                "sha256": "5ddbce254c08372e429a250112c6f4593868687ab01e9a126193e5a83560362b"
+              },
+              {
+                "kind": "file",
+                "path": "keep.py",
+                "sha256": "70656fa38cbab5122955c46f0c3a8dd917d1a2e6b1c41b6108a0279a948d68ce"
+              }
+            ],
+            "evidence_binding_digest": "11ee919dd8336e38122b456a26350ef39b29bb9a7d3120007719da8b2fc38a23",
+            "file_count": 2,
+            "paths": [
+              ".dot",
+              "keep.py"
+            ]
+          },
+          "id": "nested_non_top_level"
+        }
+      ]
+    },
+    "GD-02": {
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "97ed3935ae7c343e209f49d1adf767d270895e226ad28418399e006b8e5c9ef9",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "c563f926da24809add6ece659fdb5f6b1769cd77a12b3003595fb82e02a69b6e"
+              },
+              {
+                "kind": "file",
+                "path": "README.md",
+                "sha256": "154063e33997ba84ac77ea9595cafa44ea1304208cd8ec37378df4bdd505e289"
+              },
+              {
+                "kind": "file",
+                "path": "docs/guide.md",
+                "sha256": "90c390ec1de806bf945885cd0af51e90c3cd8cda0d0ff676051a56c20848c90f"
+              },
+              {
+                "kind": "file",
+                "path": "nested/.gitignore",
+                "sha256": "64e5f3a5147233cbd20db284dc8f0a386695b609ad32228dd030124e50fc0c68"
+              },
+              {
+                "kind": "file",
+                "path": "nested/b.txt",
+                "sha256": "d1925d59cb596e3b62679a6a7146915f6458f60e0099f69939428bd5b82091db"
+              },
+              {
+                "kind": "file",
+                "path": "nested/notes.txt",
+                "sha256": "c405224089df733978512858a09b609084fbf9b573714c3eab171d103175bf70"
+              },
+              {
+                "kind": "file",
+                "path": "new.py",
+                "sha256": "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c"
+              },
+              {
+                "kind": "file",
+                "path": "src/app.py",
+                "sha256": "67c893113023191f93db825089d848415f5e5d06763e7ea7ed5f728a2803192b"
+              },
+              {
+                "kind": "file",
+                "path": "src/util.py",
+                "sha256": "8ecc0f662d375185f49be064fdc266526bde7c0f7b34224ed1115e5c91bf779a"
+              },
+              {
+                "kind": "file",
+                "path": "tracked_then_ignored.log",
+                "sha256": "84f784294fd3cea0155a112e076f727afa376b3db583650f656ecec5224b467c"
+              }
+            ],
+            "evidence_binding_digest": "d8fc6df8263d1b53bdfb731e2712e8ffa0b9e07fd3cd48e260cbb2d7ceca72f5",
+            "file_count": 10,
+            "paths": [
+              ".gitignore",
+              "README.md",
+              "docs/guide.md",
+              "nested/.gitignore",
+              "nested/b.txt",
+              "nested/notes.txt",
+              "new.py",
+              "src/app.py",
+              "src/util.py",
+              "tracked_then_ignored.log"
+            ]
+          },
+          "id": "base"
+        },
+        {
+          "expected": {
+            "code_digest": "97ed3935ae7c343e209f49d1adf767d270895e226ad28418399e006b8e5c9ef9",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "c563f926da24809add6ece659fdb5f6b1769cd77a12b3003595fb82e02a69b6e"
+              },
+              {
+                "kind": "file",
+                "path": "README.md",
+                "sha256": "154063e33997ba84ac77ea9595cafa44ea1304208cd8ec37378df4bdd505e289"
+              },
+              {
+                "kind": "file",
+                "path": "docs/guide.md",
+                "sha256": "90c390ec1de806bf945885cd0af51e90c3cd8cda0d0ff676051a56c20848c90f"
+              },
+              {
+                "kind": "file",
+                "path": "nested/.gitignore",
+                "sha256": "64e5f3a5147233cbd20db284dc8f0a386695b609ad32228dd030124e50fc0c68"
+              },
+              {
+                "kind": "file",
+                "path": "nested/b.txt",
+                "sha256": "d1925d59cb596e3b62679a6a7146915f6458f60e0099f69939428bd5b82091db"
+              },
+              {
+                "kind": "file",
+                "path": "nested/notes.txt",
+                "sha256": "c405224089df733978512858a09b609084fbf9b573714c3eab171d103175bf70"
+              },
+              {
+                "kind": "file",
+                "path": "new.py",
+                "sha256": "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c"
+              },
+              {
+                "kind": "file",
+                "path": "src/app.py",
+                "sha256": "67c893113023191f93db825089d848415f5e5d06763e7ea7ed5f728a2803192b"
+              },
+              {
+                "kind": "file",
+                "path": "src/util.py",
+                "sha256": "8ecc0f662d375185f49be064fdc266526bde7c0f7b34224ed1115e5c91bf779a"
+              },
+              {
+                "kind": "file",
+                "path": "tracked_then_ignored.log",
+                "sha256": "84f784294fd3cea0155a112e076f727afa376b3db583650f656ecec5224b467c"
+              }
+            ],
+            "evidence_binding_digest": "d8fc6df8263d1b53bdfb731e2712e8ffa0b9e07fd3cd48e260cbb2d7ceca72f5",
+            "file_count": 10,
+            "paths": [
+              ".gitignore",
+              "README.md",
+              "docs/guide.md",
+              "nested/.gitignore",
+              "nested/b.txt",
+              "nested/notes.txt",
+              "new.py",
+              "src/app.py",
+              "src/util.py",
+              "tracked_then_ignored.log"
+            ]
+          },
+          "id": "ignored_untracked_changed"
+        },
+        {
+          "expected": {
+            "code_digest": "6ef39a3415f6f7df3fff4f2e44f1c5c28d9e29f183adcb66c6998d53902b0300",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "c563f926da24809add6ece659fdb5f6b1769cd77a12b3003595fb82e02a69b6e"
+              },
+              {
+                "kind": "file",
+                "path": "README.md",
+                "sha256": "154063e33997ba84ac77ea9595cafa44ea1304208cd8ec37378df4bdd505e289"
+              },
+              {
+                "kind": "file",
+                "path": "docs/guide.md",
+                "sha256": "90c390ec1de806bf945885cd0af51e90c3cd8cda0d0ff676051a56c20848c90f"
+              },
+              {
+                "kind": "file",
+                "path": "nested/.gitignore",
+                "sha256": "64e5f3a5147233cbd20db284dc8f0a386695b609ad32228dd030124e50fc0c68"
+              },
+              {
+                "kind": "file",
+                "path": "nested/b.txt",
+                "sha256": "d1925d59cb596e3b62679a6a7146915f6458f60e0099f69939428bd5b82091db"
+              },
+              {
+                "kind": "file",
+                "path": "nested/notes.txt",
+                "sha256": "c405224089df733978512858a09b609084fbf9b573714c3eab171d103175bf70"
+              },
+              {
+                "kind": "file",
+                "path": "new.py",
+                "sha256": "36b0d7830534b8e9cb08c1fa447a6aa09b23bf285d94a47f30a0624099c0d801"
+              },
+              {
+                "kind": "file",
+                "path": "src/app.py",
+                "sha256": "67c893113023191f93db825089d848415f5e5d06763e7ea7ed5f728a2803192b"
+              },
+              {
+                "kind": "file",
+                "path": "src/util.py",
+                "sha256": "8ecc0f662d375185f49be064fdc266526bde7c0f7b34224ed1115e5c91bf779a"
+              },
+              {
+                "kind": "file",
+                "path": "tracked_then_ignored.log",
+                "sha256": "84f784294fd3cea0155a112e076f727afa376b3db583650f656ecec5224b467c"
+              }
+            ],
+            "evidence_binding_digest": "7e273cbc8ad799ff335950684095112898608ef166fc53f6476cc49b22aac2e9",
+            "file_count": 10,
+            "paths": [
+              ".gitignore",
+              "README.md",
+              "docs/guide.md",
+              "nested/.gitignore",
+              "nested/b.txt",
+              "nested/notes.txt",
+              "new.py",
+              "src/app.py",
+              "src/util.py",
+              "tracked_then_ignored.log"
+            ]
+          },
+          "id": "untracked_changed"
+        },
+        {
+          "expected": {
+            "code_digest": "297a21ca22f8734cd3399ef6b9b89fe024976b2a505ef5f6f0274cab8f9bd5bb",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "c563f926da24809add6ece659fdb5f6b1769cd77a12b3003595fb82e02a69b6e"
+              },
+              {
+                "kind": "file",
+                "path": "README.md",
+                "sha256": "154063e33997ba84ac77ea9595cafa44ea1304208cd8ec37378df4bdd505e289"
+              },
+              {
+                "kind": "file",
+                "path": "docs/guide.md",
+                "sha256": "90c390ec1de806bf945885cd0af51e90c3cd8cda0d0ff676051a56c20848c90f"
+              },
+              {
+                "kind": "file",
+                "path": "nested/.gitignore",
+                "sha256": "64e5f3a5147233cbd20db284dc8f0a386695b609ad32228dd030124e50fc0c68"
+              },
+              {
+                "kind": "file",
+                "path": "nested/b.txt",
+                "sha256": "d1925d59cb596e3b62679a6a7146915f6458f60e0099f69939428bd5b82091db"
+              },
+              {
+                "kind": "file",
+                "path": "nested/notes.txt",
+                "sha256": "c405224089df733978512858a09b609084fbf9b573714c3eab171d103175bf70"
+              },
+              {
+                "kind": "file",
+                "path": "new.py",
+                "sha256": "36b0d7830534b8e9cb08c1fa447a6aa09b23bf285d94a47f30a0624099c0d801"
+              },
+              {
+                "kind": "file",
+                "path": "src/app.py",
+                "sha256": "67c893113023191f93db825089d848415f5e5d06763e7ea7ed5f728a2803192b"
+              },
+              {
+                "kind": "file",
+                "path": "src/util.py",
+                "sha256": "8ecc0f662d375185f49be064fdc266526bde7c0f7b34224ed1115e5c91bf779a"
+              },
+              {
+                "kind": "file",
+                "path": "tracked_then_ignored.log",
+                "sha256": "284b659e963f562dcb1fae0f31fef4943b0c5078e56dd7e4c4a828a55867754a"
+              }
+            ],
+            "evidence_binding_digest": "a46d84eb25382488fb1c27d9f81f359cd514d41c675f2f22c1ebb670639999ce",
+            "file_count": 10,
+            "paths": [
+              ".gitignore",
+              "README.md",
+              "docs/guide.md",
+              "nested/.gitignore",
+              "nested/b.txt",
+              "nested/notes.txt",
+              "new.py",
+              "src/app.py",
+              "src/util.py",
+              "tracked_then_ignored.log"
+            ]
+          },
+          "id": "tracked_ignored_changed"
+        }
+      ]
+    },
+    "GD-03": {
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "f385a86df8d9321aeabbaedd9dc0fbd10b4eabb860d4d4f367428faf9321d59c",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "keep.py",
+                "sha256": "63cf30a5e0b0f18b7d62ccb7adfd4cb528f36200f10c0cf2399b4496490e6087"
+              },
+              {
+                "kind": "file",
+                "path": "note.tmp",
+                "sha256": "9bd1f1bb901f32a104ece459f7d7a28af63b4790a11c08db4eff296a8e7faead"
+              }
+            ],
+            "evidence_binding_digest": "062bca3e8e735b2049fb15b7a0b63dc5d74a6c22b0efc7e58f9fd7208e4fba95",
+            "file_count": 2,
+            "paths": [
+              "keep.py",
+              "note.tmp"
+            ]
+          },
+          "id": "before_ignore"
+        },
+        {
+          "expected": {
+            "code_digest": "430ffff48f700ce5ab827423bc9ffa059ca40652ce33a302c28b76e755fd6328",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "cd626bd30aa3875cc7c01d50050e4f88e84d4691457209871f27494ffd5f4ab4"
+              },
+              {
+                "kind": "file",
+                "path": "keep.py",
+                "sha256": "63cf30a5e0b0f18b7d62ccb7adfd4cb528f36200f10c0cf2399b4496490e6087"
+              }
+            ],
+            "evidence_binding_digest": "3c120c860864ddf9cab2e2f21461084831c15fb57d3dfffbc6e45aebfee0b236",
+            "file_count": 2,
+            "paths": [
+              ".gitignore",
+              "keep.py"
+            ]
+          },
+          "id": "after_ignore"
+        },
+        {
+          "expected": {
+            "code_digest": "f385a86df8d9321aeabbaedd9dc0fbd10b4eabb860d4d4f367428faf9321d59c",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "keep.py",
+                "sha256": "63cf30a5e0b0f18b7d62ccb7adfd4cb528f36200f10c0cf2399b4496490e6087"
+              },
+              {
+                "kind": "file",
+                "path": "note.tmp",
+                "sha256": "9bd1f1bb901f32a104ece459f7d7a28af63b4790a11c08db4eff296a8e7faead"
+              }
+            ],
+            "evidence_binding_digest": "062bca3e8e735b2049fb15b7a0b63dc5d74a6c22b0efc7e58f9fd7208e4fba95",
+            "file_count": 2,
+            "paths": [
+              "keep.py",
+              "note.tmp"
+            ]
+          },
+          "id": "ignore_removed"
+        },
+        {
+          "expected": {
+            "code_digest": "430ffff48f700ce5ab827423bc9ffa059ca40652ce33a302c28b76e755fd6328",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "cd626bd30aa3875cc7c01d50050e4f88e84d4691457209871f27494ffd5f4ab4"
+              },
+              {
+                "kind": "file",
+                "path": "keep.py",
+                "sha256": "63cf30a5e0b0f18b7d62ccb7adfd4cb528f36200f10c0cf2399b4496490e6087"
+              }
+            ],
+            "evidence_binding_digest": "3c120c860864ddf9cab2e2f21461084831c15fb57d3dfffbc6e45aebfee0b236",
+            "file_count": 2,
+            "paths": [
+              ".gitignore",
+              "keep.py"
+            ]
+          },
+          "id": "tracked_ignore_rule"
+        }
+      ]
+    },
+    "GD-04": {
+      "oracle_note": "Windows host cannot create symbolic links (WinError 1314): oracle is contract-derived; POSIX run is still required",
+      "spec_derived": true,
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "eb5a99c93dc890c4a8058bf0560130674fbe029fea213f8fb2e29848b4ac4558",
+            "entries": [
+              {
+                "kind": "symlink",
+                "link_target": "missing.txt",
+                "path": "broken_link",
+                "sha256": "8b6245d6ed98dc8cf6ad29eeed8deec486551411ec02f290be3687d4ff7177f6"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "dist/out.txt",
+                "path": "link_outside",
+                "sha256": "e2490a219dd73481deb998096798b87fbc9389e89d0f586df159ff2bc20399c2"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "target.txt",
+                "path": "link_valid",
+                "sha256": "dfd50ff65ada073aad22ed9e89ed05ec4bbb5542dc759e8605b997de20ce2d8c"
+              },
+              {
+                "kind": "file",
+                "path": "real_dir/inner.txt",
+                "sha256": "940a68104d3b690442453f4be394b0a14721a174127d84c1c2f834b7ad05d684"
+              },
+              {
+                "kind": "file",
+                "path": "target.txt",
+                "sha256": "f5b67c719724f15a13b00de3d697c3760c920c94c88b11af8c6e3e2af1482723"
+              },
+              {
+                "kind": "file",
+                "path": "target2.txt",
+                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+              }
+            ],
+            "evidence_binding_digest": "0a0042d462b5f957a5519b62764e6adf67ecb2a5589942c47eac3c189c117c65",
+            "file_count": 6,
+            "paths": [
+              "broken_link",
+              "link_outside",
+              "link_valid",
+              "real_dir/inner.txt",
+              "target.txt",
+              "target2.txt"
+            ]
+          },
+          "id": "base"
+        },
+        {
+          "expected": {
+            "code_digest": "a6a63f65e23b5f32df8c6408d164c2230ee0e54885cdc41da2e52b1e1c074d8d",
+            "entries": [
+              {
+                "kind": "symlink",
+                "link_target": "missing.txt",
+                "path": "broken_link",
+                "sha256": "8b6245d6ed98dc8cf6ad29eeed8deec486551411ec02f290be3687d4ff7177f6"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "dist/out.txt",
+                "path": "link_outside",
+                "sha256": "e2490a219dd73481deb998096798b87fbc9389e89d0f586df159ff2bc20399c2"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "target2.txt",
+                "path": "link_valid",
+                "sha256": "869a9ec4258385451291d574c24149ab50a356ff06dfe65f3ad8dba6d9a94bae"
+              },
+              {
+                "kind": "file",
+                "path": "real_dir/inner.txt",
+                "sha256": "940a68104d3b690442453f4be394b0a14721a174127d84c1c2f834b7ad05d684"
+              },
+              {
+                "kind": "file",
+                "path": "target.txt",
+                "sha256": "f5b67c719724f15a13b00de3d697c3760c920c94c88b11af8c6e3e2af1482723"
+              },
+              {
+                "kind": "file",
+                "path": "target2.txt",
+                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+              }
+            ],
+            "evidence_binding_digest": "bdb76e57fd2f32f9aeef7bc58b15bfd60d0e1b1d43e9ef9d893322430f357831",
+            "file_count": 6,
+            "paths": [
+              "broken_link",
+              "link_outside",
+              "link_valid",
+              "real_dir/inner.txt",
+              "target.txt",
+              "target2.txt"
+            ]
+          },
+          "id": "link_text_changed"
+        },
+        {
+          "expected": {
+            "code_digest": "3e82affa00743b02e1c58d6a1da2e281c9b879dcf9f415d72c0882fd79f93ba2",
+            "entries": [
+              {
+                "kind": "symlink",
+                "link_target": "missing.txt",
+                "path": "broken_link",
+                "sha256": "8b6245d6ed98dc8cf6ad29eeed8deec486551411ec02f290be3687d4ff7177f6"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "dist/out.txt",
+                "path": "link_outside",
+                "sha256": "e2490a219dd73481deb998096798b87fbc9389e89d0f586df159ff2bc20399c2"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "target2.txt",
+                "path": "link_valid",
+                "sha256": "869a9ec4258385451291d574c24149ab50a356ff06dfe65f3ad8dba6d9a94bae"
+              },
+              {
+                "kind": "file",
+                "path": "real_dir/inner.txt",
+                "sha256": "940a68104d3b690442453f4be394b0a14721a174127d84c1c2f834b7ad05d684"
+              },
+              {
+                "kind": "file",
+                "path": "target.txt",
+                "sha256": "54159f67ea938888680b296678d59d36c89fc3f8fdd3610b006a26188263ede7"
+              },
+              {
+                "kind": "file",
+                "path": "target2.txt",
+                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+              }
+            ],
+            "evidence_binding_digest": "dc0885ce92fa232b4b81893111a6c52d9cc3a3d8b9f92fcee87a393351f0f162",
+            "file_count": 6,
+            "paths": [
+              "broken_link",
+              "link_outside",
+              "link_valid",
+              "real_dir/inner.txt",
+              "target.txt",
+              "target2.txt"
+            ]
+          },
+          "id": "in_set_target_changed"
+        },
+        {
+          "expected": {
+            "code_digest": "3e82affa00743b02e1c58d6a1da2e281c9b879dcf9f415d72c0882fd79f93ba2",
+            "entries": [
+              {
+                "kind": "symlink",
+                "link_target": "missing.txt",
+                "path": "broken_link",
+                "sha256": "8b6245d6ed98dc8cf6ad29eeed8deec486551411ec02f290be3687d4ff7177f6"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "dist/out.txt",
+                "path": "link_outside",
+                "sha256": "e2490a219dd73481deb998096798b87fbc9389e89d0f586df159ff2bc20399c2"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "target2.txt",
+                "path": "link_valid",
+                "sha256": "869a9ec4258385451291d574c24149ab50a356ff06dfe65f3ad8dba6d9a94bae"
+              },
+              {
+                "kind": "file",
+                "path": "real_dir/inner.txt",
+                "sha256": "940a68104d3b690442453f4be394b0a14721a174127d84c1c2f834b7ad05d684"
+              },
+              {
+                "kind": "file",
+                "path": "target.txt",
+                "sha256": "54159f67ea938888680b296678d59d36c89fc3f8fdd3610b006a26188263ede7"
+              },
+              {
+                "kind": "file",
+                "path": "target2.txt",
+                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+              }
+            ],
+            "evidence_binding_digest": "dc0885ce92fa232b4b81893111a6c52d9cc3a3d8b9f92fcee87a393351f0f162",
+            "file_count": 6,
+            "paths": [
+              "broken_link",
+              "link_outside",
+              "link_valid",
+              "real_dir/inner.txt",
+              "target.txt",
+              "target2.txt"
+            ]
+          },
+          "id": "outside_set_target_changed"
+        }
+      ]
+    },
+    "GD-04G": {
+      "oracle_note": "Windows host cannot create symbolic links (WinError 1314): oracle is contract-derived; POSIX run is still required",
+      "spec_derived": true,
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "8793f1be33fe3ff991d40a7df0199224699729d7e3edb4a6c58dca046b19d04b",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "d3ca10b26ac9fb8e9060f8d611ef3d09c2efdd8970b95d522ef60cf6fc52a40a"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "missing.txt",
+                "path": "broken_link",
+                "sha256": "8b6245d6ed98dc8cf6ad29eeed8deec486551411ec02f290be3687d4ff7177f6"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "real_dir",
+                "path": "dir_link",
+                "sha256": "d6ecdf28c43273f6782e3b1a16d64c94cc19f80b0ef66da293dfa3f77d563bbd"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "ignored_out/out.txt",
+                "path": "link_outside",
+                "sha256": "9a6913197d3f698cda392e732b9f280209c3405079b550c49811d8add6efaa0c"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "target.txt",
+                "path": "link_valid",
+                "sha256": "dfd50ff65ada073aad22ed9e89ed05ec4bbb5542dc759e8605b997de20ce2d8c"
+              },
+              {
+                "kind": "file",
+                "path": "real_dir/inner.txt",
+                "sha256": "940a68104d3b690442453f4be394b0a14721a174127d84c1c2f834b7ad05d684"
+              },
+              {
+                "kind": "file",
+                "path": "target.txt",
+                "sha256": "f5b67c719724f15a13b00de3d697c3760c920c94c88b11af8c6e3e2af1482723"
+              },
+              {
+                "kind": "file",
+                "path": "target2.txt",
+                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+              }
+            ],
+            "evidence_binding_digest": "205128ca785faf1f94c352d8dae8533bd1b9e8434877583b5d9b39f7e6d6ea06",
+            "file_count": 8,
+            "paths": [
+              ".gitignore",
+              "broken_link",
+              "dir_link",
+              "link_outside",
+              "link_valid",
+              "real_dir/inner.txt",
+              "target.txt",
+              "target2.txt"
+            ]
+          },
+          "id": "base"
+        },
+        {
+          "expected": {
+            "code_digest": "8793f1be33fe3ff991d40a7df0199224699729d7e3edb4a6c58dca046b19d04b",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "d3ca10b26ac9fb8e9060f8d611ef3d09c2efdd8970b95d522ef60cf6fc52a40a"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "missing.txt",
+                "path": "broken_link",
+                "sha256": "8b6245d6ed98dc8cf6ad29eeed8deec486551411ec02f290be3687d4ff7177f6"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "real_dir",
+                "path": "dir_link",
+                "sha256": "d6ecdf28c43273f6782e3b1a16d64c94cc19f80b0ef66da293dfa3f77d563bbd"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "ignored_out/out.txt",
+                "path": "link_outside",
+                "sha256": "9a6913197d3f698cda392e732b9f280209c3405079b550c49811d8add6efaa0c"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "target.txt",
+                "path": "link_valid",
+                "sha256": "dfd50ff65ada073aad22ed9e89ed05ec4bbb5542dc759e8605b997de20ce2d8c"
+              },
+              {
+                "kind": "file",
+                "path": "real_dir/inner.txt",
+                "sha256": "940a68104d3b690442453f4be394b0a14721a174127d84c1c2f834b7ad05d684"
+              },
+              {
+                "kind": "file",
+                "path": "target.txt",
+                "sha256": "f5b67c719724f15a13b00de3d697c3760c920c94c88b11af8c6e3e2af1482723"
+              },
+              {
+                "kind": "file",
+                "path": "target2.txt",
+                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+              }
+            ],
+            "evidence_binding_digest": "205128ca785faf1f94c352d8dae8533bd1b9e8434877583b5d9b39f7e6d6ea06",
+            "file_count": 8,
+            "paths": [
+              ".gitignore",
+              "broken_link",
+              "dir_link",
+              "link_outside",
+              "link_valid",
+              "real_dir/inner.txt",
+              "target.txt",
+              "target2.txt"
+            ]
+          },
+          "id": "outside_set_target_changed"
+        },
+        {
+          "expected": {
+            "code_digest": "326be7b75b59669ca160f0bb35434d0d567df82344aa45c67e609c52e4d7561c",
+            "entries": [
+              {
+                "kind": "file",
+                "path": ".gitignore",
+                "sha256": "d3ca10b26ac9fb8e9060f8d611ef3d09c2efdd8970b95d522ef60cf6fc52a40a"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "missing.txt",
+                "path": "broken_link",
+                "sha256": "8b6245d6ed98dc8cf6ad29eeed8deec486551411ec02f290be3687d4ff7177f6"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "real_dir",
+                "path": "dir_link",
+                "sha256": "d6ecdf28c43273f6782e3b1a16d64c94cc19f80b0ef66da293dfa3f77d563bbd"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "ignored_out/out.txt",
+                "path": "link_outside",
+                "sha256": "9a6913197d3f698cda392e732b9f280209c3405079b550c49811d8add6efaa0c"
+              },
+              {
+                "kind": "symlink",
+                "link_target": "target.txt",
+                "path": "link_valid",
+                "sha256": "dfd50ff65ada073aad22ed9e89ed05ec4bbb5542dc759e8605b997de20ce2d8c"
+              },
+              {
+                "kind": "file",
+                "path": "real_dir/inner.txt",
+                "sha256": "940a68104d3b690442453f4be394b0a14721a174127d84c1c2f834b7ad05d684"
+              },
+              {
+                "kind": "file",
+                "path": "target.txt",
+                "sha256": "54159f67ea938888680b296678d59d36c89fc3f8fdd3610b006a26188263ede7"
+              },
+              {
+                "kind": "file",
+                "path": "target2.txt",
+                "sha256": "499454f8cfdc5bb605b4c1b7cea7ed09ff29d88f63f8ccbdc8241838fdadd414"
+              }
+            ],
+            "evidence_binding_digest": "0cc5893a7bb8ceca665eeecf6f76e998e26ef3b2bf92cde7074433a71fd6ba0e",
+            "file_count": 8,
+            "paths": [
+              ".gitignore",
+              "broken_link",
+              "dir_link",
+              "link_outside",
+              "link_valid",
+              "real_dir/inner.txt",
+              "target.txt",
+              "target2.txt"
+            ]
+          },
+          "id": "in_set_target_changed"
+        }
+      ]
+    },
+    "GD-05": {
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "base"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "14c6d4184245160a912e8dcb0ac32fff07ce52ae3a63eef5c60a395248d88ddf",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "constitution"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "8b9764faf9dd2fbd41ae381a476fc6306b6937103f461790f989d833915ccc19",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "proposal"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "9c245069fc9b197d4083ac0d3f863fc1ec5f693df9b9c71d88e4fd58ce6c8fc6",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "design"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "9113f8b9381547cb60045d6ee0abc263dd0d3a4b1a6759dfd2d749a3567d5ab1",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "gates"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "41e576d376772231f76cd65338250e2b2dae7057aa34636c925097ff987aff05",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "specs"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "051d1b71f0c647441aabfe146e9dd493c8a632ce45cc8081f9b2a82264d5ac43",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "baseline_snapshot"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "2ca44346697322e9a61b40c73bd8ec1c60f7044ba55aaae13ad1ff473f17c103",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "baseline_map"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "753640240f3413bc0cee8582f7ba10deecdd8cb610896640ddd4b88fc4a2a579",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "track"
+        }
+      ]
+    },
+    "GD-06": {
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "base"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "tasks_checked"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "tasks_text"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "review_record"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "gate_evidence"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "findings"
+        }
+      ]
+    },
+    "GD-06G": {
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "base"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "head_changed"
+        },
+        {
+          "expected": {
+            "code_digest": "f77f7c2f43d6c70c1a46974957b7f26d099c6643413f9a3e091f2435e0fe6752",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "app.py",
+                "sha256": "f992017429482aff91df6dfb1edb3c98fba6a4663a24b6c852f1707ce56e3de6"
+              }
+            ],
+            "evidence_binding_digest": "02153d0d90162023c7205826ee9065a5696963e97d095c239ea1092f0269c145",
+            "file_count": 1,
+            "paths": [
+              "app.py"
+            ]
+          },
+          "id": "branch_changed"
+        }
+      ]
+    },
+    "GD-07": {
+      "steps": [
+        {
+          "expected": {
+            "code_digest": "e88cb89d09ea6d25630e4269d3920471c4fede21131c3050c2957aa0c64e929e",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "11a77c3d96c06974b53d7f40a577e6813739eb5c811b2a86f59038ea90add772"
+              },
+              {
+                "kind": "file",
+                "path": "b.txt",
+                "sha256": "4551db5fd4d56e27be71a8a943070cfaa4342b8e960a326e2d6427b3aa0a5a48"
+              },
+              {
+                "kind": "file",
+                "path": "dir/c.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              }
+            ],
+            "evidence_binding_digest": "628ab20570f3ef54bf07eb256980924e7fe195a97354f9620eb53fc4fe51810e",
+            "file_count": 3,
+            "paths": [
+              "a.txt",
+              "b.txt",
+              "dir/c.py"
+            ]
+          },
+          "id": "base"
+        },
+        {
+          "expected": {
+            "code_digest": "70436ae63aa25bbd36c91f4fe2f644eb90bd6caf05d096e535d0152e15cd1a46",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "b.txt",
+                "sha256": "4551db5fd4d56e27be71a8a943070cfaa4342b8e960a326e2d6427b3aa0a5a48"
+              },
+              {
+                "kind": "file",
+                "path": "dir/c.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              }
+            ],
+            "evidence_binding_digest": "42ea703cdd2c57698c60160a57f13bcd180d1b715efe2c7057079ff384a29ad6",
+            "file_count": 3,
+            "paths": [
+              "a.txt",
+              "b.txt",
+              "dir/c.py"
+            ]
+          },
+          "id": "same_size_rewrite_restore_mtime"
+        },
+        {
+          "expected": {
+            "code_digest": "70436ae63aa25bbd36c91f4fe2f644eb90bd6caf05d096e535d0152e15cd1a46",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "b.txt",
+                "sha256": "4551db5fd4d56e27be71a8a943070cfaa4342b8e960a326e2d6427b3aa0a5a48"
+              },
+              {
+                "kind": "file",
+                "path": "dir/c.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              }
+            ],
+            "evidence_binding_digest": "42ea703cdd2c57698c60160a57f13bcd180d1b715efe2c7057079ff384a29ad6",
+            "file_count": 3,
+            "paths": [
+              "a.txt",
+              "b.txt",
+              "dir/c.py"
+            ]
+          },
+          "id": "mtime_only"
+        },
+        {
+          "expected": {
+            "code_digest": "0feb2b8753abfa6878b809f2432e550053b525ad916cc6c3922487a09fce76df",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "b.txt",
+                "sha256": "4551db5fd4d56e27be71a8a943070cfaa4342b8e960a326e2d6427b3aa0a5a48"
+              },
+              {
+                "kind": "file",
+                "path": "dir/c.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              },
+              {
+                "kind": "file",
+                "path": "extra.txt",
+                "sha256": "65110ea3b8b62b0c09742c368bf1527f0978b06dff7a1371ef7b4c98e244d91a"
+              }
+            ],
+            "evidence_binding_digest": "ac6054e385a734f00af962392afba8999684eb3c1a5f54d5baf10fd51ba83bc7",
+            "file_count": 4,
+            "paths": [
+              "a.txt",
+              "b.txt",
+              "dir/c.py",
+              "extra.txt"
+            ]
+          },
+          "id": "add_file"
+        },
+        {
+          "expected": {
+            "code_digest": "a60fcfc46cb4408efb615f2001bd9218f14d3a83dba3cf60386882b948fc918f",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "dir/c.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              },
+              {
+                "kind": "file",
+                "path": "extra.txt",
+                "sha256": "65110ea3b8b62b0c09742c368bf1527f0978b06dff7a1371ef7b4c98e244d91a"
+              }
+            ],
+            "evidence_binding_digest": "b89c1905234c83392060231874686c5e7d56746fe7910d31b6596de35bb24e38",
+            "file_count": 3,
+            "paths": [
+              "a.txt",
+              "dir/c.py",
+              "extra.txt"
+            ]
+          },
+          "id": "delete_file"
+        },
+        {
+          "expected": {
+            "code_digest": "e9f56c2b9df682a0db3923cf441123b02ba70d572525abcb49fb9d5af720bf06",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "extra.txt",
+                "sha256": "65110ea3b8b62b0c09742c368bf1527f0978b06dff7a1371ef7b4c98e244d91a"
+              },
+              {
+                "kind": "file",
+                "path": "renamed_c.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              }
+            ],
+            "evidence_binding_digest": "9cc25e658d5c1831d924ba60c3625c5c7acef88d759d3ec7c58750a41f24cdd9",
+            "file_count": 3,
+            "paths": [
+              "a.txt",
+              "extra.txt",
+              "renamed_c.py"
+            ]
+          },
+          "id": "rename_file"
+        },
+        {
+          "expected": {
+            "code_digest": "04d6361cab08fcafff3d9b47330de33a0c2ad8262b31d44b2134af3cebdd54f4",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "copy_of_a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "extra.txt",
+                "sha256": "65110ea3b8b62b0c09742c368bf1527f0978b06dff7a1371ef7b4c98e244d91a"
+              },
+              {
+                "kind": "file",
+                "path": "renamed_c.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              }
+            ],
+            "evidence_binding_digest": "e335844491bbaa1def9aff620da51d925ee7795c0bb15c807eea0d2a962137f1",
+            "file_count": 4,
+            "paths": [
+              "a.txt",
+              "copy_of_a.txt",
+              "extra.txt",
+              "renamed_c.py"
+            ]
+          },
+          "id": "same_content_new_path"
+        },
+        {
+          "expected": {
+            "code_digest": "04d6361cab08fcafff3d9b47330de33a0c2ad8262b31d44b2134af3cebdd54f4",
+            "entries": [
+              {
+                "kind": "file",
+                "path": "a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "copy_of_a.txt",
+                "sha256": "6dedb1cd0d2d36816c016f10a145e673cb2a5d84b16e55bc609b373f601445cb"
+              },
+              {
+                "kind": "file",
+                "path": "extra.txt",
+                "sha256": "65110ea3b8b62b0c09742c368bf1527f0978b06dff7a1371ef7b4c98e244d91a"
+              },
+              {
+                "kind": "file",
+                "path": "renamed_c.py",
+                "sha256": "3466031b6e6cb653b1ac9e39c8c13943fd0759fdeae6fe65ed25c0804b419b20"
+              }
+            ],
+            "evidence_binding_digest": "e335844491bbaa1def9aff620da51d925ee7795c0bb15c807eea0d2a962137f1",
+            "file_count": 4,
+            "paths": [
+              "a.txt",
+              "copy_of_a.txt",
+              "extra.txt",
+              "renamed_c.py"
+            ]
+          },
+          "id": "permission_only"
+        }
+      ]
+    }
+  },
+  "kind": "spechelix-golden-digest-oracle",
+  "oracle": {
+    "candidate_module_path": "D:\\d\u76d8\\spechelix\\src\\spechelix\\__init__.py",
+    "commit": "45d2f26b3e6c37486e42870e4e7ac044b022d121",
+    "executable": "D:\\d\u76d8\\spechelix-baseline\\venv\\Scripts\\python.exe",
+    "git": "git version 2.56.1.windows.2",
+    "implementation": "spechelix",
+    "machine": "AMD64",
+    "module_path": "D:\\d\u76d8\\spechelix-baseline\\venv\\Lib\\site-packages\\spechelix\\__init__.py",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "version": "0.4.0"
+  },
+  "schema_version": 1
+}

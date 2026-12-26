@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
-from conftest import cdir, command_for, populate_single, set_tasks
+from conftest import cdir, command_for, make_verified, populate_single, set_tasks
 
 from spechelix import __version__
 from spechelix.cli import main
@@ -286,3 +287,70 @@ def test_trace_removed_requirement_and_taskless_requirement_branches(
     assert "(none)" in out
     # prepare command for helper import; this is only for trace, not proof.
     assert canonical.is_file()
+
+
+def _tree_digest(root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            digest.update(path.relative_to(root).as_posix().encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(path.read_bytes())
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def test_global_diagnostics_flag_keeps_stdout_and_reports_fingerprint_stats(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    make_verified(
+        svc,
+        "diag-change",
+        track="standard",
+        title="Diagnostics flag",
+        capability="auth",
+        req_id="FR-001",
+        author="Alice",
+    )
+    before = _tree_digest(svc.root)
+    code0, out0, err0 = invoke(capsys, svc.root, "check", "diag-change", "--json")
+    code1, out1, err1 = invoke(
+        capsys, svc.root, "--diagnostics", "check", "diag-change", "--json"
+    )
+    after = _tree_digest(svc.root)
+
+    assert code0 == code1 == 0
+    assert json.loads(out0) == json.loads(out1), "diagnostics must not alter stdout JSON"
+    assert err0 == ""
+    assert before == after, "read-only check with diagnostics must not change the worktree"
+
+    lines = err1.splitlines()
+    assert len(lines) == 1, "normal path stderr is exactly one diagnostics JSON line"
+    diagnostics = json.loads(lines[0])["fingerprint_diagnostics"]
+    assert diagnostics["compute_calls"] >= 1
+    assert diagnostics["git_subprocess_count"] >= 0
+    assert set(diagnostics["timings_ms"]) == {
+        "enumerate",
+        "content_hash",
+        "binding",
+        "git_audit",
+        "total",
+    }
+    assert diagnostics["timings_note"] == "stage timings overlap and must not be added"
+
+
+def test_global_diagnostics_flag_keeps_error_exit_and_prints_last_line(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    code0, out0, err0 = invoke(capsys, svc.root, "check", "ghost", "--json")
+    code1, out1, err1 = invoke(
+        capsys, svc.root, "--diagnostics", "check", "ghost", "--json"
+    )
+    assert code0 == code1
+    assert out0 == out1
+    assert err1.startswith(err0), "the existing error text must be preserved"
+    last = err1.splitlines()[-1]
+    diagnostics = json.loads(last)["fingerprint_diagnostics"]
+    assert diagnostics["compute_calls"] == 0
+    assert diagnostics["git_subprocess_count"] == 0
+    assert diagnostics["timings_ms"] == {}

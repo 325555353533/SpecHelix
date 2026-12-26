@@ -1,0 +1,52 @@
+{
+  "acceptance_covered": [
+    "AC-001.1"
+  ],
+  "archive_reverification": {
+    "fingerprint": "1996073b16594fbef17ae51d77032324b56998b86464b677f8936a58d60f5778",
+    "performed_at": "2026-12-26T12:16:35.082882Z",
+    "results": [
+      {
+        "evidence_path": "evidence/gates/tests/20261226T121634023759Z-1996073b-f258.json",
+        "exit_code": 0,
+        "gate": "tests",
+        "passed": true,
+        "recorded_at": "2026-12-26T12:16:34.023759Z"
+      }
+    ]
+  },
+  "archived_at": "2026-12-26T12:16:35.082882Z",
+  "artifacts": {
+    "change.json": "b1f72c06c6887dea5939987849ac5331eb89b556285d1528a94bcf38f9438b08",
+    "design.md": "19551045bac1abb1404e0390d85612c43383e92184010635bfce6fccca1cca80",
+    "evidence/gates/tests/20261226T121632085257Z-1996073b-6920.json": "bdce19fac24225bc241741ab923513c7c6e21aec301b9b41a2bdffcea30058aa",
+    "evidence/gates/tests/20261226T121634023759Z-1996073b-f258.json": "3d159aa7bd211e05fbcf6051fdbd556692ada8d64f6d9bbd3b9a294e4ee853e6",
+    "evidence/reports/tests.json": "d7b856846650ba3f85728bddbb1d3493f7d7c223f2ad3aca534081109c2600b6",
+    "evidence/reviews/20261226T121633067845Z-independent-reviewer-8971.json": "d8ce6854ecee303a47bc967a1abf4609d11ed274209dd1dbcb2f39c74f300fb7",
+    "gates.json": "5242be657aebc8e9de5aa6e821f108e18888676741af3d5ce6250a03c5b9d2db",
+    "proposal.md": "22ffa569d7eb82ce12f9235982e16ef0fa0f4cffc9c94514c2bb3a991904648f",
+    "specs/core/spec.md": "dfd80a728750faeaee3d33160aec7894f26f7adde08821322f3af5171aedb6ff",
+    "tasks.md": "51c172324910860a7c7b1025225e15deedc6492fed824da5f5ba533f52d35626"
+  },
+  "author": "V03 Author",
+  "change_id": "v03-change",
+  "created_at": "2026-12-26T12:16:31Z",
+  "evidence_digest": "4ee7e324f9b5109c0c2694456e279a99e9c774887ac3da7a5db05a154960ab63",
+  "operations": {
+    "added": [
+      "FR-001"
+    ],
+    "modified": [],
+    "removed": []
+  },
+  "policy_version": 2,
+  "schema_version": 1,
+  "specs_after": {
+    "core": "ac4f3f5db9288d83e7070b3d49457d241a94f2677f746dc445d00bd4c2358f2f"
+  },
+  "specs_before": {
+    "core": null
+  },
+  "title": "Archived v0.3.0 change",
+  "track": "standard"
+}

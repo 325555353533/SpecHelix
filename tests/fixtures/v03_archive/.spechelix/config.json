@@ -1,0 +1,12 @@
+{
+  "adapters": [
+    "generic"
+  ],
+  "created_at": "2026-12-26T12:16:31Z",
+  "default_track": "standard",
+  "generator_version": "0.3.0",
+  "project": "v03 archive fixture",
+  "schema_version": 1,
+  "sensitive_capabilities": [],
+  "updated_at": "2026-12-26T12:16:31Z"
+}
