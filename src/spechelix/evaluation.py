@@ -32,6 +32,7 @@ from .reporting import result_is_green, validate_report_file
 from .specs import (
     CanonicalSpec,
     DeltaSpec,
+    Requirement,
     merge_delta,
     parse_canonical,
     parse_delta,
@@ -126,7 +127,6 @@ def _evaluate_change_once(
     gates_config_ok = True
     fingerprint_payload: dict[str, Any] | None = None
     delta_req_ids: set[str] = set()
-    delta_ac_ids: set[str] = set()
 
     # --------------------------------------------------------- track history
     effective_track, history_problems = validate_track_history(manifest.history)
@@ -302,8 +302,6 @@ def _evaluate_change_once(
                         f"{acceptance.id} ({requirement.id}) is missing scenario keyword(s): {', '.join(missing)}.",
                         hint=f"Write {acceptance.id} as Given/When/Then so it is falsifiable.",
                     )
-            for acceptance in requirement.acceptance:
-                delta_ac_ids.add(acceptance.id)
         for requirement in delta.requirements():
             delta_req_ids.add(requirement.id)
 
@@ -332,6 +330,29 @@ def _evaluate_change_once(
                         f"Acceptance id {acceptance.id} appears in both '{owner}' and '{cap}'.",
                         hint="Acceptance ids must be unique across capabilities in a change.",
                     )
+
+    def check_retained_ids(other_cap: str, requirement: Requirement) -> None:
+        """Check delta IDs against a requirement carried over from the baseline."""
+
+        nonlocal spec_ok
+        if requirement.id in delta_req_ids:
+            spec_ok = False
+            _add(
+                issues,
+                "cross-capability-duplicate",
+                f"Requirement id {requirement.id} already exists in canonical capability '{other_cap}'.",
+                hint="Requirement ids must be globally unique across the project.",
+            )
+        for acceptance in requirement.acceptance:
+            owner = ac_owner.get(acceptance.id)
+            if owner is not None and owner != other_cap:
+                spec_ok = False
+                _add(
+                    issues,
+                    "cross-capability-duplicate",
+                    f"Acceptance id {acceptance.id} already exists in canonical capability '{other_cap}'.",
+                    hint="Acceptance ids must be globally unique across the project.",
+                )
 
     # --------------------------------------------------- canonical & baseline
     if fingerprint_service is not None:
@@ -435,7 +456,13 @@ def _evaluate_change_once(
                 _add(issues, "delta-conflict", problem)
             if merged is not None:
                 seen_acs: set[str] = set()
+                changed_ids = set(delta.requirement_ids())
                 for requirement in merged.requirements:
+                    # Other deltas can collide with untouched rows even when
+                    # this capability also has a delta. Replaced rows no longer
+                    # own their previous ACs, so check the merged view.
+                    if len(deltas) > 1 and requirement.id not in changed_ids:
+                        check_retained_ids(cap, requirement)
                     for acceptance in requirement.acceptance:
                         if acceptance.id in seen_acs:
                             spec_ok = False
@@ -448,7 +475,7 @@ def _evaluate_change_once(
                         seen_acs.add(acceptance.id)
 
     # Cross-capability ID collisions with canonical specs not touched by this change.
-    if delta_req_ids or delta_ac_ids:
+    if delta_req_ids or ac_owner:
         for other_path in workspace.canonical_spec_paths():
             other_cap = other_path.parent.name
             if other_cap in deltas or other_cap.startswith("."):
@@ -459,23 +486,7 @@ def _evaluate_change_once(
                 continue
             other_spec, _other_issues = parse_canonical(other_text, other_cap)
             for requirement in other_spec.requirements:
-                if requirement.id in delta_req_ids:
-                    spec_ok = False
-                    _add(
-                        issues,
-                        "cross-capability-duplicate",
-                        f"Requirement id {requirement.id} already exists in canonical capability '{other_cap}'.",
-                        hint="Requirement ids must be globally unique across the project.",
-                    )
-                for acceptance in requirement.acceptance:
-                    if acceptance.id in delta_ac_ids:
-                        spec_ok = False
-                        _add(
-                            issues,
-                            "cross-capability-duplicate",
-                            f"Acceptance id {acceptance.id} already exists in canonical capability '{other_cap}'.",
-                            hint="Acceptance ids must be globally unique across the project.",
-                        )
+                check_retained_ids(other_cap, requirement)
 
     # ---------------------------------------------------------------- tasks
     tasks_text = read_text(cdir / "tasks.md")
