@@ -117,6 +117,17 @@ def _load_junit_xml(path: Path) -> tuple[CheckCounts | None, str | None]:
     return _load_junit_xml_bytes(data)
 
 
+def _properties_error(properties: ET.Element) -> str | None:
+    """Allow flat JUnit metadata at suite or testcase level only."""
+    for prop in properties:
+        prop_name = _local_name(prop.tag)
+        if prop_name != "property":
+            return f"JUnit <properties> may only contain <property> elements; found <{prop_name}>"
+        if len(prop):
+            return "JUnit <property> must contain attributes/text only, not child elements"
+    return None
+
+
 def _load_junit_xml_bytes(data: bytes) -> tuple[CheckCounts | None, str | None]:
     try:
         root = ET.fromstring(data)
@@ -152,14 +163,8 @@ def _load_junit_xml_bytes(data: bytes) -> tuple[CheckCounts | None, str | None]:
                     "(nested suites and unknown containers are not accepted)"
                 )
             if child_name == "properties":
-                for prop in child:
-                    prop_name = _local_name(prop.tag)
-                    if prop_name != "property":
-                        return None, (
-                            f"JUnit <properties> may only contain <property> elements; found <{prop_name}>"
-                        )
-                    if len(prop):
-                        return None, "JUnit <property> must contain attributes/text only, not child elements"
+                if problem := _properties_error(child):
+                    return None, problem
             elif child_name in ("system-out", "system-err") and len(child):
                 return None, (
                     f"JUnit <{child_name}> must contain text only; "
@@ -172,6 +177,10 @@ def _load_junit_xml_bytes(data: bytes) -> tuple[CheckCounts | None, str | None]:
             has_error = has_failure = has_skipped = False
             for child in case:
                 local = _local_name(child.tag)
+                if local == "properties":
+                    if problem := _properties_error(child):
+                        return None, problem
+                    continue
                 if local not in allowed_case_children:
                     return None, (
                         f"JUnit <testcase> contains unexpected element <{local}> "
