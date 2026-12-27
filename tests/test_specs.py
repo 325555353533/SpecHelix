@@ -89,6 +89,71 @@ def test_render_canonical_roundtrips_and_is_stable() -> None:
     assert render_canonical(reparsed) == rendered
 
 
+def test_python_comment_in_fenced_scenario_survives_merge_and_render() -> None:
+    body = """Given a user, when signing in, then show a greeting.
+```python
+# Include the user's name
+print("Hello, Alice")
+```
+The greeting must include the name."""
+    text = (
+        "## ADDED\n### FR-001 Welcome\nThe system MUST greet users.\n"
+        f"#### AC-001.1 Greeting\n{body}\n"
+    )
+    delta, issues = parse_delta(text, "auth")
+    assert issues == []
+    merged, issues = merge_delta(None, delta)
+    assert issues == [] and merged is not None
+    canonical, issues = parse_canonical(render_canonical(merged), "auth")
+    assert issues == [] and canonical == merged
+    assert canonical.requirements[0].acceptance[0].body == body
+
+
+def test_fenced_html_literals_do_not_hide_later_acceptance_or_keep_external_comments() -> None:
+    example = '```python\nprint("<!-- header -->")\nprint("<!--")\n```'
+    text = (
+        "## ADDED\n<!--\n```\n### FR-999 Commented example\n-->\n"
+        "### FR-001 HTML\nThe system MUST display <!-- a note -->markup.\n"
+        f"#### AC-001.1 Show literal text\n{example}\n"
+        "#### AC-001.2 Keep the next scenario\nVisible.<!-- hidden\nstill hidden -->\n"
+    )
+    delta, issues = parse_delta(text, "docs")
+    assert issues == []
+    assert delta.requirement_ids() == ["FR-001"]
+    assert delta.added[0].statement == "The system MUST display markup."
+    assert [ac.body for ac in delta.added[0].acceptance] == [example, "Visible."]
+
+
+@pytest.mark.parametrize("marker", ["`", "~"])
+def test_fenced_example_cannot_define_requirements_or_switch_sections(marker: str) -> None:
+    example = (
+        f"{marker * 4}markdown\n{marker * 3}\n"
+        "## REMOVED\n### FR-099 Example only\n#### AC-099.1 Example only\n"
+        f"{marker * 3}\n{marker * 5}"
+    )
+    text = (
+        "## ADDED\n### FR-001 Tutorial\nThe tutorial MUST show this example.\n"
+        f"{example}\n#### AC-001.1 Display\nGiven a reader, when viewing, then show it.\n"
+    )
+    delta, issues = parse_delta(text, "docs")
+    assert issues == []
+    assert delta.requirement_ids() == ["FR-001"]
+    assert delta.acceptance_ids() == ["AC-001.1"]
+    assert example in delta.added[0].statement
+
+
+def test_unclosed_fence_reports_where_later_headings_were_hidden() -> None:
+    _, issues = parse_canonical(CANONICAL + "```python\n~~~\n### FR-999 Next\n", "auth")
+    assert f"line {len(CANONICAL.splitlines()) + 1}: unclosed code fence" in issues
+
+
+def test_indented_code_and_inline_backticks_do_not_hide_real_headings() -> None:
+    text = "    ```python\n```literal```\n" + CANONICAL
+    spec, issues = parse_canonical(text, "auth")
+    assert issues == []
+    assert spec.requirement_ids() == ["FR-001", "NFR-001"]
+
+
 def test_parse_delta_accepts_sections_with_and_without_requirements_suffix() -> None:
     delta, issues = parse_delta(DELTA, "billing")
     assert issues == []
