@@ -4,24 +4,25 @@
 
 - Python ≥ 3.11（在 3.12 上开发与实测；CI 目标包含 3.11/3.12/3.13）。
 - 运行时零第三方依赖；不需要网络、API key 或 LLM。
-- 在仓库根目录执行：
+- 在 SpecHelix 仓库根目录执行。以下使用 Windows PowerShell，Linux/macOS 的 Bash/Zsh 请将激活命令换成 `source .venv/bin/activate`。
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[dev]"   # Windows PowerShell
-# 或：python -m pip install .                          # 仅运行 CLI
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"   # 仅运行 CLI 可改用 python -m pip install .
 spechelix --version
 ```
 
-Linux/macOS 将 `.venv\Scripts\python` 换成 `.venv/bin/python` 即可。`shx` 是同一入口的短别名。
+`shx` 是同一入口的短别名。新开终端后，请重新激活上述虚拟环境。
 
 > 开发、测试、构建命令见 [`CONTRIBUTING.md`](../CONTRIBUTING.md)。
 
 ## 2. 初始化
 
-在项目根目录：
+在同一终端切换到要管理的项目根目录（把 `../my-product` 换成实际路径），再初始化工作区。
 
 ```bash
+cd ../my-product
 spechelix init --project "My Product" --track standard --agent all
 ```
 
@@ -155,7 +156,7 @@ The system MUST reject session tokens after their expiry time.
 | `spechelix prove <id>` | 运行门禁、校验结构化报告并记录证据 | `--gate ID`（可重复）, `--all`（默认）, `--timeout 1..3600`, `--json` |
 | `spechelix review <id>` | 记录非作者评审、raise/resolve findings | `--reviewer`, `--mode independent\|adversarial`, `--verdict pass\|changes-requested`, `--notes`, `--finding ID:SEVERITY:SUMMARY`（可重复）, `--resolve ID`（可重复）, `--json` |
 | `spechelix task <id> <task>` | 勾选/重开任务 | `--undone`, `--json` |
-| `spechelix trace <id>` | 追溯链 | `--json` |
+| `spechelix trace <id>` | 活跃变更的追溯链。归档后用 `spechelix status --json` 查目录名，再读 `.spechelix/archive/<folder>/manifest.json` | `--json` |
 | `spechelix archive <id>` | 当前树重跑全部门禁并校验、合并、归档 | `--json` |
 | `spechelix rebase <id>` | 接受当前规范基线；重叠需求需显式确认 | `--reason`（必填）, `--accept-overlap REQ_ID`（可重复，仅列实际重叠 ID）, `--json` |
 | `spechelix retrack <id>` | 只升不降地提高轨道并记录历史 | `--track standard\|deep`, `--reason`（必填）, `--json` |
