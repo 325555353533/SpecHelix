@@ -86,6 +86,7 @@ The system MUST reject session tokens after their expiry time.
 ```
 
 - 需求标题必须以稳定 ID 开头：`### FR-001 标题`（也接受 OpenSpec 风格的可选前缀 `Requirement:`）；AC 标题：`#### AC-001.1 标题`（可选 `Scenario:`）。
+- 标题本身以 `-`、`:`、`–` 或 `—` 开头时，请在 ID 后显式加上分隔符，例如 `### FR-001: --dry-run` 和 `#### AC-001.1: -x 参数`。归档会保留标题开头的标点。
 - 每条新增/修改需求的正文必须含 MUST 或 SHALL；每条 AC 场景须含 Given、When、Then（大小写不敏感，可写在同一行）。
 - 需求 ID 全局唯一（跨能力），AC ID 全局唯一；MODIFIED/REMOVED 必须命中当前规范，ADDED 不得重复；`MODIFIED` 整块替换。
 - `gates.json` 示例：
