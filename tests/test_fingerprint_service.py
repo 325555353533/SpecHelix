@@ -910,6 +910,48 @@ def test_relative_xdg_config_home_is_resolved_against_repository(
 
 
 @pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_tilde_excludes_file_uses_git_home_not_userprofile(
+    svc: SpecHelix,
+    index_git_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root = svc.root
+    gf.init_git(root)
+    (root / "app.py").write_bytes(b"a\n")
+    home = tmp_path / "tilde-home"
+    profile = tmp_path / "tilde-profile"
+    home.mkdir()
+    profile.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(profile))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    subprocess.run(
+        ["git", "-C", str(root), "config", "core.excludesFile", "~/myignore"],
+        check=True,
+        capture_output=True,
+        env=os.environ.copy(),
+    )
+    svc.new_change("tilde-ignore", "Tilde ignore", track="light", capabilities=["auth"], author="Alice")
+    change_dir = cdir(root, "tilde-ignore")
+    manifest = svc.ws.read_manifest(change_dir)
+    events = fs.UsnJournalEventSource(root)
+    service = fs.FingerprintService(root, events=events)
+    try:
+        service.compute(change_dir, manifest, mode="fast")
+        assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
+        (home / "myignore").write_bytes(b"app.py\n")
+        changed = service.compute(change_dir, manifest, mode="fast")
+        assert changed.effective_mode == "strict"
+        assert changed.fallback_reason == "git-inputs-changed"
+        strict = compute_fingerprint(root, change_dir, manifest)
+        assert changed.digest == strict.digest
+        assert changed.file_count == strict.file_count
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_missing_git_include_disables_fast_before_target_appears(
     svc: SpecHelix, index_git_env: None, tmp_path: Path
 ) -> None:

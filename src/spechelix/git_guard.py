@@ -106,7 +106,11 @@ def _run(root: Path, args: list[str]) -> subprocess.CompletedProcess[bytes] | No
         return None
 
 
-def _configured_path(root: Path, value: str) -> Path:
+def _configured_path(root: Path, value: str, git_home: Path) -> Path:
+    if value == "~":
+        return git_home
+    if value.startswith("~/") or value.startswith("~\\"):
+        return git_home / value[2:]
     expanded = Path(os.path.expanduser(value))
     return expanded if expanded.is_absolute() else root / expanded
 
@@ -222,7 +226,7 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
                 homes.append(candidate_home)
     xdg_env = os.environ.get("XDG_CONFIG_HOME")
     xdg_roots = (
-        [_configured_path(root, xdg_env)]
+        [_configured_path(root, xdg_env, homes[0])]
         if xdg_env
         else [home / ".config" for home in homes]
     )
@@ -231,7 +235,7 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
     global_env = os.environ.get("GIT_CONFIG_GLOBAL")
     if global_env:
         if os.fspath(global_env) not in {os.devnull, "nul", "/dev/null"}:
-            global_candidates.append(_configured_path(root, global_env))
+            global_candidates.append(_configured_path(root, global_env, homes[0]))
     else:
         for home in homes:
             global_candidates.append(home / ".gitconfig")
@@ -241,7 +245,7 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
     system_candidates: list[Path] = []
     system_env = os.environ.get("GIT_CONFIG_SYSTEM")
     if system_env and os.fspath(system_env) not in {os.devnull, "nul", "/dev/null"}:
-        system_candidates.append(_configured_path(root, system_env))
+        system_candidates.append(_configured_path(root, system_env, homes[0]))
     elif not os.environ.get("GIT_CONFIG_NOSYSTEM"):
         if os.name == "nt":
             system_candidates.append(Path("C:/Program Files/Git/etc/gitconfig"))
@@ -308,9 +312,7 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
                 return None, "external-git-metadata"
             git_directories.add(directory)
         if excludes_text:
-            excludes = Path(os.path.expanduser(excludes_text))
-            if not excludes.is_absolute():
-                excludes = root / excludes
+            excludes = _configured_path(root, excludes_text, homes[0])
             try:
                 resolved = excludes.resolve()
             except (OSError, ValueError):
