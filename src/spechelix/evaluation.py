@@ -563,11 +563,18 @@ def _evaluate_change_once(
                 _add(issues, "invalid-gates", problem)
             if not gates and not gate_problems:
                 gates_config_ok = False
+                report_path = "evidence/reports/tests.xml"
+                example = {
+                    "id": "tests",
+                    "command": f"python -m pytest -q --junitxml=.spechelix/changes/{change_id}/{report_path}",
+                    "acceptance": [active_acs[0] if active_acs else "AC-001.1"],
+                    "report": {"format": "junit-xml", "path": report_path},
+                }
                 _add(
                     issues,
                     "no-gates",
                     "No verification gates are configured.",
-                    hint='Add a gate to gates.json, e.g. {"id":"tests","command":"python -m pytest -q","acceptance":["AC-001.1"]}.',
+                    hint=f"Add a gate to the gates array in gates.json, e.g. {json.dumps(example)}",
                 )
             mapped: set[str] = set()
             for gate in gates:
