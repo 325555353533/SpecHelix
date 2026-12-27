@@ -17,6 +17,7 @@ from conftest import (
     write_utf8,
 )
 
+import spechelix.service as service_module
 from spechelix.errors import ArchiveBlockedError, HelixError
 from spechelix.fingerprint import compute_fingerprint
 from spechelix.service import SpecHelix
@@ -270,6 +271,58 @@ def test_new_change_captures_baseline_snapshot_and_detects_snapshot_tampering(sv
     assert "baseline-snapshot-invalid" not in _codes(report)
     assert snapshot.read_bytes() == canonical.read_bytes()
     assert report.baseline_stale is False
+
+
+def test_rebase_does_not_accept_an_edit_after_the_overlap_check(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _prepare_shared_baseline(svc)
+    svc.new_change("audit", "Record rejected sessions", capabilities=["auth"])
+    populate_single(svc, "audit")
+    base = cdir(svc.root, "audit")
+    write_utf8(
+        base / "specs" / "auth" / "spec.md",
+        _modified_delta("The system MUST record expired sessions.", "expiry is recorded"),
+    )
+    manifest = base / "change.json"
+    snapshot = base / "baseline" / "auth.md"
+    original = manifest.read_bytes(), snapshot.read_bytes()
+    canonical = svc.ws.canonical_path("auth")
+    # Distinguish the current spec from the baseline without changing FR-001.
+    observed = canonical.read_text(encoding="utf-8") + "<!-- formatting -->\n"
+    canonical.write_bytes(observed.encode())
+    concurrent = observed.replace("Session expiry", "Expiry and revocation").encode()
+    parse = service_module.parse_canonical
+
+    def edit_after_parse(text: str, capability: str):
+        result = parse(text, capability)
+        if text == observed:
+            canonical.write_bytes(concurrent)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service_module, "parse_canonical", edit_after_parse)
+        with pytest.raises(HelixError, match=r"auth.*changed") as excinfo:
+            svc.rebase("audit", reason="Only formatting changed.")
+        assert excinfo.value.exit_code == 1
+    assert canonical.read_bytes() == concurrent
+    assert (manifest.read_bytes(), snapshot.read_bytes()) == original
+    with pytest.raises(HelixError, match="--accept-overlap FR-001"):
+        svc.rebase("audit", reason="Retry after concurrent edit.")
+    report = svc.rebase("audit", reason="Reviewed the new title.", accept_overlap=["FR-001"])
+    assert not report.baseline_stale
+    assert snapshot.read_bytes() == concurrent
+
+
+def test_rebase_does_not_treat_an_unreadable_spec_as_absent(svc: SpecHelix) -> None:
+    svc.new_change("report", "Add reporting", capabilities=["auth"])
+    populate_single(svc, "report")
+    manifest = cdir(svc.root, "report") / "change.json"
+    original = manifest.read_bytes()
+    svc.ws.canonical_path("auth").mkdir(parents=True)
+    with pytest.raises(HelixError, match="canonical spec 'auth'"):
+        svc.rebase("report", reason="Read the new baseline.")
+    assert manifest.read_bytes() == original
 
 
 def test_rebase_overlap_guard_requires_explicit_acceptance_and_reproof(svc: SpecHelix) -> None:
