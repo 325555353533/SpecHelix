@@ -874,6 +874,42 @@ def test_relative_git_config_global_is_resolved_against_repository(
 
 
 @pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_relative_xdg_config_home_is_resolved_against_repository(
+    svc: SpecHelix,
+    index_git_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root = svc.root
+    gf.init_git(root)
+    (root / "app.py").write_bytes(b"a\n")
+    home = tmp_path / "xdg-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", "../outside-xdg")
+    ignore_path = root.parent / "outside-xdg" / "git" / "ignore"
+    svc.new_change("relative-xdg", "Relative XDG", track="light", capabilities=["auth"], author="Alice")
+    change_dir = cdir(root, "relative-xdg")
+    manifest = svc.ws.read_manifest(change_dir)
+    events = fs.UsnJournalEventSource(root)
+    service = fs.FingerprintService(root, events=events)
+    try:
+        service.compute(change_dir, manifest, mode="fast")
+        assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
+        ignore_path.parent.mkdir(parents=True)
+        ignore_path.write_bytes(b"app.py\n")
+        changed = service.compute(change_dir, manifest, mode="fast")
+        assert changed.effective_mode == "strict"
+        assert changed.fallback_reason == "git-inputs-changed"
+        strict = compute_fingerprint(root, change_dir, manifest)
+        assert changed.digest == strict.digest
+        assert changed.file_count == strict.file_count
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_missing_git_include_disables_fast_before_target_appears(
     svc: SpecHelix, index_git_env: None, tmp_path: Path
 ) -> None:

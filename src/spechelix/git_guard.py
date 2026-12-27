@@ -222,7 +222,7 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
                 homes.append(candidate_home)
     xdg_env = os.environ.get("XDG_CONFIG_HOME")
     xdg_roots = (
-        [Path(xdg_env)]
+        [_configured_path(root, xdg_env)]
         if xdg_env
         else [home / ".config" for home in homes]
     )
