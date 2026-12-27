@@ -1089,7 +1089,7 @@ def test_windows_extended_paths_cannot_escape_cache_guard(tmp_path: Path) -> Non
     assert source.stat().st_size == 0
     assert (
         wi.compute_workspace_identity(Path("\\\\?\\" + str(root))).canonical_root
-        == identity.canonical_root
+        != identity.canonical_root
     )
     extended_cache = Path("\\\\?\\" + str(root / "cache"))
     result = run_shadow(root, cache_dir=extended_cache)
@@ -1228,9 +1228,119 @@ def test_ignored_and_nested_gitignore_rules_still_affect_identity(tmp_path: Path
 
     nested = si._git_ignore_token(str(root), SimpleNamespace(root=sub, paths=("a.py",)))
     assert nested is not None
+    nested_via_root_snapshot = si._git_ignore_token(
+        str(root), SimpleNamespace(root=root, paths=("a.py",))
+    )
+    assert nested_via_root_snapshot is not None
     _write(sub, ".gitignore", "*.bak\n")
     changed_nested = si._git_ignore_token(str(root), SimpleNamespace(root=sub, paths=("a.py",)))
     assert changed_nested is not None and changed_nested != nested
+    changed_via_root_snapshot = si._git_ignore_token(
+        str(root), SimpleNamespace(root=root, paths=("a.py",))
+    )
+    assert changed_via_root_snapshot is not None
+    assert changed_via_root_snapshot != nested_via_root_snapshot
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows namespace/path aliases")
+def test_volume_namespace_cache_path_is_rejected_not_reinterpreted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    fake_volume = Path(
+        "\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\nonexistent\\cache"
+    )
+    assert wi.safe_cache_dir(root, cache_dir=fake_volume) is None
+    result = run_shadow(root, cache_dir=fake_volume)
+    assert result.outcome is None and result.fallback_reason == "cache-path-unavailable"
+    assert list(cwd.iterdir()) == []
+    identity = wi.compute_workspace_identity(root)
+    with pytest.raises(IndexUnavailable, match="namespace"):
+        SourceIndex.open(identity, fake_volume / "x.sqlite3")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended path semantics")
+def test_trailing_dot_workspace_is_distinct(tmp_path: Path) -> None:
+    normal = tmp_path / "root"
+    normal.mkdir()
+    _write(normal, "a.py", "a\n")
+    trailing = Path("\\\\?\\" + str(tmp_path / "root."))
+    trailing.mkdir()
+    _write(trailing, "one.py", "one\n")
+    _write(trailing, "two.py", "two\n")
+    assert not normal.samefile(trailing)
+    assert wi.compute_workspace_identity(normal).workspace_id != wi.compute_workspace_identity(
+        trailing
+    ).workspace_id
+    result = run_shadow(trailing, cache_dir=_CACHE_PARENT)
+    assert result.outcome is None and result.fallback_reason == "cache-path-unavailable"
+    assert result.code_digest == collect_source(trailing).code_digest
+    assert result.file_count == 2
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended path semantics")
+def test_extended_git_root_digest_is_same_with_or_without_cache(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    gf.init_git(root)
+    _write(root, "a.py", "a\n")
+    _write(root, ".gitignore", "ignored.py\n")
+    _write(root, "ignored.py", "ignored\n")
+    _commit(root, "initial")
+    extended = Path("\\\\?\\" + str(root))
+    strict = collect_source(extended)
+    assert strict.file_count == 3
+    enabled = run_shadow(extended, cache_dir=_CACHE_PARENT)
+    assert enabled.outcome is None and enabled.fallback_reason == "cache-path-unavailable"
+    assert enabled.code_digest == strict.code_digest and enabled.file_count == strict.file_count
+    disabled = run_shadow(extended, cache_dir=root / "cache")
+    assert disabled.outcome is None and disabled.code_digest == strict.code_digest
+    warm = run_shadow(extended, cache_dir=_CACHE_PARENT)
+    assert warm.outcome is None and warm.code_digest == strict.code_digest
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS timestamp range test")
+def test_out_of_range_file_time_returns_strict_fallback(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    source = _write(root, "a.py", "a\n")
+    try:
+        os.utime(source, (10413792000, 10413792000))
+    except (OSError, OverflowError):
+        pytest.skip("filesystem rejects out-of-range timestamp")
+    if os.lstat(source).st_mtime_ns <= 2**63 - 1:
+        pytest.skip("filesystem clamped the timestamp")
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is None
+    assert result.fallback_reason == "unsupported-file-metadata"
+    assert result.code_digest == collect_source(root).code_digest
+
+
+def test_core_excludes_file_changes_ignore_identity(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    gf.init_git(root)
+    external = tmp_path / "external-ignore"
+    external.write_text("*.log\n", encoding="utf-8")
+    config = subprocess.run(
+        ["git", "-C", str(root), "config", "core.excludesFile", str(external)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if config.returncode != 0:
+        pytest.skip("git config unavailable")
+    snapshot = SimpleNamespace(root=root, paths=())
+    first = si._git_ignore_token(str(root), snapshot)
+    assert first is not None
+    external.write_text("*.bak\n", encoding="utf-8")
+    second = si._git_ignore_token(str(root), snapshot)
+    assert second is not None and second != first
 
 
 def test_open_rejects_git_root_and_nonregular_database_paths(tmp_path: Path) -> None:

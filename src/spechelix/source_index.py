@@ -26,15 +26,16 @@ from .fingerprint import (
     SourceSnapshot,
     SourceUnstableError,
     _hash_file_for_snapshot,
+    _run_git,
     collect_source,
 )
 from .workspace_identity import (
     INDEX_DATABASE_VERSION,
     WorkspaceIdentity,
+    _is_windows_namespaced,
     _is_within,
     compute_workspace_identity,
     index_database_path,
-    resolved_comparable_path,
     safe_cache_dir,
 )
 
@@ -351,6 +352,8 @@ def _state_from_db(row: sqlite3.Row) -> dict[str, Any]:
 
 
 _MAX_GENERATION_VALUE = 2**63 - 2
+_SQLITE_INTEGER_MIN = -(2**63)
+_SQLITE_INTEGER_MAX = 2**63 - 1
 
 
 def _validate_state_values(state: dict[str, Any]) -> None:
@@ -480,10 +483,14 @@ def _git_ignore_token(
     seen = False
     git_dir = _git_dir(git_root)
     common_dir = _git_common_dir(git_dir)
-    candidates: dict[str, Path] = {}
+    candidates: dict[str, tuple[Path, str]] = {}
 
     def add(candidate: Path) -> None:
-        candidates.setdefault(str(candidate), candidate)
+        try:
+            label = candidate.relative_to(root).as_posix()
+        except ValueError:
+            label = str(candidate)
+        candidates.setdefault(str(candidate), (candidate, label))
 
     # Always probe the effective .gitignore even when that file is itself
     # ignored by Git (and therefore absent from ``snapshot.paths``).
@@ -499,24 +506,32 @@ def _git_ignore_token(
     directories.append(root)
     for item in reversed(directories):
         add(item / ".gitignore")
-    if snapshot is not None:
-        for relative_path in snapshot.paths:
-            if relative_path == ".gitignore" or relative_path.endswith("/.gitignore"):
-                add(snapshot_root / relative_path)
+    # Walk independently of snapshot.paths: an ignored .gitignore is still
+    # effective and therefore must contribute to the identity token.
+    for directory_name, directory_names, file_names in os.walk(
+        snapshot_root, topdown=True, followlinks=False
+    ):
+        directory_names[:] = [name for name in directory_names if name not in {".git", ".spechelix"}]
+        if ".gitignore" in file_names:
+            add(Path(directory_name) / ".gitignore")
     if common_dir is not None:
         add(common_dir / "info" / "exclude")
-    for candidate in candidates.values():
+    excludes = _run_git(root, ["config", "--path", "--get", "core.excludesFile"])
+    if excludes is not None and excludes.returncode == 0:
+        text = excludes.stdout.decode("utf-8", errors="surrogateescape").strip()
+        if text:
+            excludes_path = Path(text)
+            if not excludes_path.is_absolute():
+                excludes_path = root / excludes_path
+            add(excludes_path)
+    for candidate, label in candidates.values():
         try:
             data = candidate.read_bytes()
         except (OSError, ValueError):
             continue
         seen = True
         digest.update(b"\0ignore\0")
-        try:
-            relative = candidate.relative_to(root).as_posix()
-        except ValueError:
-            relative = "info/exclude"
-        digest.update(relative.encode("utf-8", errors="surrogateescape"))
+        digest.update(label.encode("utf-8", errors="surrogateescape"))
         digest.update(b"\0")
         digest.update(data)
     return digest.hexdigest() if seen else None
@@ -525,17 +540,25 @@ def _git_ignore_token(
 def _validated_database_path(identity: WorkspaceIdentity, path: Path) -> Path:
     """Reject any path that can alias or hard-link into the source tree."""
 
+    if _is_windows_namespaced(identity.canonical_root) or (
+        identity.git_root is not None and _is_windows_namespaced(identity.git_root)
+    ):
+        raise IndexUnavailable("unsafe-index-path", "workspace uses a Windows namespace path")
+    if _is_windows_namespaced(path):
+        raise IndexUnavailable("unsafe-index-path", "Windows namespace path is not allowed")
     try:
-        resolved = resolved_comparable_path(path)
-        root = resolved_comparable_path(identity.canonical_root)
-    except (OSError, ValueError) as exc:
+        resolved = path.resolve()
+        root = Path(identity.canonical_root).resolve()
+    except OSError as exc:
         raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
+    if _is_windows_namespaced(resolved):
+        raise IndexUnavailable("unsafe-index-path", "resolved namespace path is not allowed")
     if _is_within(resolved, root):
         raise IndexUnavailable("unsafe-index-path", "database path is inside the source root")
     if identity.git_root is not None:
         try:
-            git_root = resolved_comparable_path(identity.git_root)
-        except (OSError, ValueError) as exc:
+            git_root = Path(identity.git_root).resolve()
+        except OSError as exc:
             raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
         if _is_within(resolved, git_root):
             raise IndexUnavailable("unsafe-index-path", "database path is inside the Git root")
@@ -567,6 +590,16 @@ def entries_for_snapshot(
         path = root / relative_path
         st = os.lstat(path)
         kind = "symlink" if stat_module.S_ISLNK(st.st_mode) else "file"
+        mtime_ns = int(st.st_mtime_ns)
+        size = int(st.st_size)
+        if not _SQLITE_INTEGER_MIN <= mtime_ns <= _SQLITE_INTEGER_MAX:
+            raise IndexUnavailable(
+                "unsupported-file-metadata", "mtime_ns is outside SQLite INTEGER range"
+            )
+        if not _SQLITE_INTEGER_MIN <= size <= _SQLITE_INTEGER_MAX:
+            raise IndexUnavailable(
+                "unsupported-file-metadata", "size is outside SQLite INTEGER range"
+            )
         file_id = (
             f"{getattr(st, 'st_dev', 0)}:{st.st_ino}"
             if getattr(st, "st_ino", 0) not in (0, None)
@@ -576,8 +609,8 @@ def entries_for_snapshot(
             SourceEntryRow(
                 relative_path=relative_path,
                 kind=kind,
-                size=int(st.st_size),
-                mtime_ns=int(st.st_mtime_ns),
+                size=size,
+                mtime_ns=mtime_ns,
                 file_id=file_id,
                 mode=int(st.st_mode),
                 content_sha256=_hash_file_for_snapshot(path),
@@ -719,7 +752,7 @@ class SourceIndex:
             raise IndexUnavailable(reason, str(exc)) from exc
         except sqlite3.Error as exc:
             raise IndexUnavailable("database-error", str(exc)) from exc
-        except (UnicodeError, ValueError, TypeError) as exc:
+        except (UnicodeError, ValueError, TypeError, OverflowError) as exc:
             raise IndexUnavailable("invalid-index-state", str(exc)) from exc
 
     def read_consistent_batch(self, workspace_id: str) -> IndexBatch:
@@ -901,8 +934,8 @@ class SourceIndex:
     def shadow_sync(self, root: Path | str) -> ShadowOutcome:
         """Read the base epoch first, then compare a fresh strict source snapshot."""
 
-        root = resolved_comparable_path(root)
-        if root != resolved_comparable_path(self.identity.canonical_root):
+        root = Path(root).resolve()
+        if root != Path(self.identity.canonical_root).resolve():
             raise ValueError("root does not match this index handle's workspace identity")
         try:
             current = compute_workspace_identity(root)

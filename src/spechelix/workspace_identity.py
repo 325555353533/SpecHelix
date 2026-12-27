@@ -32,20 +32,9 @@ def _normal_path(path: Path) -> str:
     return os.path.normcase(str(path))
 
 
-def _strip_windows_extended(text: str) -> str:
-    if os.name != "nt":
-        return text
-    if text.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + text[8:]
-    if text.startswith("\\\\?\\") or text.startswith("\\\\.\\"):
-        return text[4:]
-    return text
-
-
-def resolved_comparable_path(path: Path | str) -> Path:
-    """Resolve Windows extended/UNC aliases to one comparable path form."""
-
-    return Path(_strip_windows_extended(os.fspath(path))).resolve()
+def _is_windows_namespaced(path: Path | str) -> bool:
+    text = os.fspath(path)
+    return os.name == "nt" and (text.startswith("\\\\?\\") or text.startswith("\\\\.\\"))
 
 
 def _find_git_root(canonical: Path) -> Path | None:
@@ -62,8 +51,7 @@ def _filesystem_identity(st: os.stat_result) -> str:
 def compute_workspace_identity(root: Path | str) -> WorkspaceIdentity:
     """Return the stable identity for *root* without touching the source tree."""
 
-    canonical_text = _strip_windows_extended(os.fspath(root))
-    canonical = Path(_strip_windows_extended(os.path.realpath(canonical_text)))
+    canonical = Path(os.path.realpath(os.fspath(root)))
     st = os.stat(canonical)
     fs_identity = _filesystem_identity(st)
     git_root = _find_git_root(canonical)
@@ -126,17 +114,21 @@ def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> 
     chosen = Path(cache_dir) if cache_dir is not None else user_cache_dir()
     if chosen is None:
         return None
+    # A Windows namespace alias cannot be ordered without resolving its
+    # filesystem object.  Persistent caching must be safe, so stay strict.
+    if _is_windows_namespaced(chosen) or _is_windows_namespaced(root):
+        return None
     try:
-        resolved = resolved_comparable_path(chosen)
-        root_resolved = resolved_comparable_path(root)
-    except (OSError, ValueError):
+        resolved = chosen.resolve()
+        root_resolved = Path(root).resolve()
+    except OSError:
         return None
     if _is_within(resolved, root_resolved):
         return None
     # The source tree also includes the containing Git worktree.  Putting an
     # index beside a nested workspace would dirty that outer repository.
     git_root = _find_git_root(root_resolved)
-    if git_root is not None and _is_within(resolved, resolved_comparable_path(git_root)):
+    if git_root is not None and _is_within(resolved, git_root.resolve()):
         return None
     return resolved
 
@@ -149,6 +141,10 @@ def index_database_path(
 ) -> Path | None:
     """Return the per-workspace SQLite path, or None when caching is unsafe."""
 
+    if _is_windows_namespaced(identity.canonical_root):
+        return None
+    if identity.git_root is not None and _is_windows_namespaced(identity.git_root):
+        return None
     base = safe_cache_dir(root, cache_dir=cache_dir)
     if base is None:
         return None
@@ -156,16 +152,16 @@ def index_database_path(
     # a fresh shadow index be created without deleting another process's DB.
     database = base / INDEX_DIRNAME / f"{identity.workspace_id}.v{INDEX_DATABASE_VERSION}.sqlite3"
     try:
-        resolved_database = resolved_comparable_path(database)
-        root_resolved = resolved_comparable_path(root)
-    except (OSError, ValueError):
+        resolved_database = database.resolve()
+        root_resolved = Path(root).resolve()
+    except OSError:
         return None
     if _is_within(resolved_database, root_resolved):
         return None
     if identity.git_root is not None:
         try:
-            git_resolved = resolved_comparable_path(identity.git_root)
-        except (OSError, ValueError):
+            git_resolved = Path(identity.git_root).resolve()
+        except OSError:
             return None
         if _is_within(resolved_database, git_resolved):
             return None
