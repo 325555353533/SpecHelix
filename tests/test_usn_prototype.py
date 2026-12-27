@@ -580,46 +580,69 @@ def test_real_usn_hardlink_written_through_ignored_alias_falls_back(
         service.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+class QuietGitEvents(FakeEvents):
+    """No local changes reported. External Git inputs must invalidate on their own."""
+
+    requires_git_guard = True
+
+
+def _git_events(root: Path) -> fs.PrototypeUSN | QuietGitEvents:
+    # Keep the real journal on Windows and exercise the same Git checks elsewhere.
+    return fs.PrototypeUSN(root) if os.name == "nt" else QuietGitEvents()
+
+
+@pytest.fixture
+def git_ignore_repo(
+    svc: SpecHelix, index_git_env: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "empty-home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "empty-xdg"))
+    gf.init_git(svc.root)
+    # The golden fixture pins an empty local excludes file, masking Git's
+    # default and global ignore rules even when their inputs change.
+    subprocess.run(
+        ["git", "-C", str(svc.root), "config", "--local", "--unset", "core.excludesFile"],
+        check=True,
+        capture_output=True,
+    )
+    (svc.root / "app.py").write_bytes(b"a\n")
+
+
 def test_xdg_default_ignore_creation_invalidates_mirror(
     svc: SpecHelix,
-    index_git_env: None,
+    git_ignore_repo: None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     root = svc.root
-    gf.init_git(root)
-    (root / "app.py").write_bytes(b"a\n")
     xdg = tmp_path / "xdg"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
     svc.new_change("xdg-ignore", "XDG ignore", track="light", capabilities=["auth"], author="Alice")
     change_dir = cdir(root, "xdg-ignore")
     manifest = svc.ws.read_manifest(change_dir)
-    events = fs.PrototypeUSN(root)
+    events = _git_events(root)
     service = fs.PrototypeMirror(root, events=events)
     try:
-        service.compute(change_dir, manifest, mode="fast")
+        before = service.compute(change_dir, manifest, mode="fast")
         assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
         (xdg / "git").mkdir(parents=True)
         (xdg / "git" / "ignore").write_bytes(b"app.py\n")
         changed = service.compute(change_dir, manifest, mode="fast")
         assert changed.effective_mode == "strict"
         assert changed.fallback_reason == "git-inputs-changed"
+        assert changed.file_count == before.file_count - 1
         assert changed.digest == compute_fingerprint(root, change_dir, manifest).digest
     finally:
         service.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_git_default_ignore_uses_home_when_home_differs_from_userprofile(
     svc: SpecHelix,
-    index_git_env: None,
+    git_ignore_repo: None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     root = svc.root
-    gf.init_git(root)
-    (root / "app.py").write_bytes(b"a\n")
     home = tmp_path / "home-git"
     profile = tmp_path / "home-profile"
     home.mkdir()
@@ -630,16 +653,17 @@ def test_git_default_ignore_uses_home_when_home_differs_from_userprofile(
     svc.new_change("home-ignore", "Home ignore", track="light", capabilities=["auth"], author="Alice")
     change_dir = cdir(root, "home-ignore")
     manifest = svc.ws.read_manifest(change_dir)
-    events = fs.PrototypeUSN(root)
+    events = _git_events(root)
     service = fs.PrototypeMirror(root, events=events)
     try:
-        service.compute(change_dir, manifest, mode="fast")
+        before = service.compute(change_dir, manifest, mode="fast")
         assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
         (home / ".config" / "git").mkdir(parents=True)
         (home / ".config" / "git" / "ignore").write_bytes(b"app.py\n")
         changed = service.compute(change_dir, manifest, mode="fast")
         assert changed.effective_mode == "strict"
         assert changed.fallback_reason == "git-inputs-changed"
+        assert changed.file_count == before.file_count - 1
         strict = compute_fingerprint(root, change_dir, manifest)
         assert changed.digest == strict.digest
         assert changed.file_count == strict.file_count
@@ -647,16 +671,13 @@ def test_git_default_ignore_uses_home_when_home_differs_from_userprofile(
         service.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_relative_git_config_global_is_resolved_against_repository(
     svc: SpecHelix,
-    index_git_env: None,
+    git_ignore_repo: None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     root = svc.root
-    gf.init_git(root)
-    (root / "app.py").write_bytes(b"a\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "../global.cfg")
     config_path = root.parent / "global.cfg"
     config_path.unlink(missing_ok=True)
@@ -665,10 +686,10 @@ def test_relative_git_config_global_is_resolved_against_repository(
     svc.new_change("relative-global", "Relative global", track="light", capabilities=["auth"], author="Alice")
     change_dir = cdir(root, "relative-global")
     manifest = svc.ws.read_manifest(change_dir)
-    events = fs.PrototypeUSN(root)
+    events = _git_events(root)
     service = fs.PrototypeMirror(root, events=events)
     try:
-        service.compute(change_dir, manifest, mode="fast")
+        before = service.compute(change_dir, manifest, mode="fast")
         assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
         config_path.write_text(
             "[core]\n excludesFile = " + external.as_posix() + "\n",
@@ -677,6 +698,7 @@ def test_relative_git_config_global_is_resolved_against_repository(
         changed = service.compute(change_dir, manifest, mode="fast")
         assert changed.effective_mode == "strict"
         assert changed.fallback_reason == "git-inputs-changed"
+        assert changed.file_count == before.file_count - 1
         strict = compute_fingerprint(root, change_dir, manifest)
         assert changed.digest == strict.digest
         assert changed.file_count == strict.file_count
@@ -684,16 +706,13 @@ def test_relative_git_config_global_is_resolved_against_repository(
         service.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_relative_xdg_config_home_is_resolved_against_repository(
     svc: SpecHelix,
-    index_git_env: None,
+    git_ignore_repo: None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     root = svc.root
-    gf.init_git(root)
-    (root / "app.py").write_bytes(b"a\n")
     home = tmp_path / "xdg-home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -703,16 +722,17 @@ def test_relative_xdg_config_home_is_resolved_against_repository(
     svc.new_change("relative-xdg", "Relative XDG", track="light", capabilities=["auth"], author="Alice")
     change_dir = cdir(root, "relative-xdg")
     manifest = svc.ws.read_manifest(change_dir)
-    events = fs.PrototypeUSN(root)
+    events = _git_events(root)
     service = fs.PrototypeMirror(root, events=events)
     try:
-        service.compute(change_dir, manifest, mode="fast")
+        before = service.compute(change_dir, manifest, mode="fast")
         assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
         ignore_path.parent.mkdir(parents=True)
         ignore_path.write_bytes(b"app.py\n")
         changed = service.compute(change_dir, manifest, mode="fast")
         assert changed.effective_mode == "strict"
         assert changed.fallback_reason == "git-inputs-changed"
+        assert changed.file_count == before.file_count - 1
         strict = compute_fingerprint(root, change_dir, manifest)
         assert changed.digest == strict.digest
         assert changed.file_count == strict.file_count
@@ -720,16 +740,13 @@ def test_relative_xdg_config_home_is_resolved_against_repository(
         service.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_tilde_excludes_file_uses_git_home_not_userprofile(
     svc: SpecHelix,
-    index_git_env: None,
+    git_ignore_repo: None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     root = svc.root
-    gf.init_git(root)
-    (root / "app.py").write_bytes(b"a\n")
     home = tmp_path / "tilde-home"
     profile = tmp_path / "tilde-profile"
     home.mkdir()
@@ -746,15 +763,16 @@ def test_tilde_excludes_file_uses_git_home_not_userprofile(
     svc.new_change("tilde-ignore", "Tilde ignore", track="light", capabilities=["auth"], author="Alice")
     change_dir = cdir(root, "tilde-ignore")
     manifest = svc.ws.read_manifest(change_dir)
-    events = fs.PrototypeUSN(root)
+    events = _git_events(root)
     service = fs.PrototypeMirror(root, events=events)
     try:
-        service.compute(change_dir, manifest, mode="fast")
+        before = service.compute(change_dir, manifest, mode="fast")
         assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
         (home / "myignore").write_bytes(b"app.py\n")
         changed = service.compute(change_dir, manifest, mode="fast")
         assert changed.effective_mode == "strict"
         assert changed.fallback_reason == "git-inputs-changed"
+        assert changed.file_count == before.file_count - 1
         strict = compute_fingerprint(root, change_dir, manifest)
         assert changed.digest == strict.digest
         assert changed.file_count == strict.file_count
@@ -762,13 +780,10 @@ def test_tilde_excludes_file_uses_git_home_not_userprofile(
         service.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_missing_git_include_disables_fast_before_target_appears(
-    svc: SpecHelix, index_git_env: None, tmp_path: Path
+    svc: SpecHelix, git_ignore_repo: None, tmp_path: Path
 ) -> None:
     root = svc.root
-    gf.init_git(root)
-    (root / "app.py").write_bytes(b"a\n")
     include = tmp_path / "later.gitconfig"
     subprocess.run(
         ["git", "-C", str(root), "config", "include.path", include.as_posix()],
@@ -781,7 +796,7 @@ def test_missing_git_include_disables_fast_before_target_appears(
     manifest = svc.ws.read_manifest(change_dir)
     external = tmp_path / "include-ignore"
     external.write_bytes(b"app.py\n")
-    events = fs.PrototypeUSN(root)
+    events = _git_events(root)
     service = fs.PrototypeMirror(root, events=events)
     try:
         before = service.compute(change_dir, manifest, mode="fast")
@@ -794,6 +809,7 @@ def test_missing_git_include_disables_fast_before_target_appears(
         after = service.compute(change_dir, manifest, mode="fast")
         assert after.effective_mode == "strict"
         assert after.fallback_reason == "git-config-includes-unsupported"
+        assert after.file_count == before.file_count - 1
         assert after.digest == compute_fingerprint(root, change_dir, manifest).digest
         assert after.file_count == compute_fingerprint(
             root, change_dir, manifest
@@ -802,16 +818,13 @@ def test_missing_git_include_disables_fast_before_target_appears(
         service.close()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_external_ignore_change_during_scan_is_retried_to_current_result(
     svc: SpecHelix,
-    index_git_env: None,
+    git_ignore_repo: None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     root = svc.root
-    gf.init_git(root)
-    (root / "app.py").write_bytes(b"a\n")
     external = tmp_path / "external-ignore"
     external.write_bytes(b"*.other\n")
     subprocess.run(
@@ -830,15 +843,15 @@ def test_external_ignore_change_during_scan_is_retried_to_current_result(
     svc.new_change("ignore-race", "Ignore race", track="light", capabilities=["auth"], author="Alice")
     change_dir = cdir(root, "ignore-race")
     manifest = svc.ws.read_manifest(change_dir)
-    events = fs.PrototypeUSN(root)
+    events = _git_events(root)
     service = fs.PrototypeMirror(root, events=events)
     original_collect = fs.collect_source
-    calls = [0]
+    app_in_scan: list[bool] = []
 
     def collect_then_ignore(*args, **kwargs):
         snapshot = original_collect(*args, **kwargs)
-        if calls[0] == 0:
-            calls[0] = 1
+        app_in_scan.append("app.py" in snapshot.paths)
+        if len(app_in_scan) == 1:
             external.write_bytes(b"app.py\n")
         return snapshot
 
@@ -847,6 +860,7 @@ def test_external_ignore_change_during_scan_is_retried_to_current_result(
         result = service.compute(change_dir, manifest, mode="fast")
         assert result.effective_mode == "strict"
         assert result.fallback_reason == "git-inputs-changed"
+        assert app_in_scan[0] and not app_in_scan[-1]
         assert result.digest == compute_fingerprint(
             root, change_dir, manifest
         ).digest
