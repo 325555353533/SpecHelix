@@ -110,6 +110,30 @@ spechelix doctor
 
 > v0.5.0 的 fast 路径没有达到 100 倍性能目标：Windows NTFS USN 日志无法观测未刷盘的内存映射写入，正式路径已全部回退为严格完整读取，并在返回前再次核对内容、文件集合与绑定输入。旧性能数据已作废，G2 如实记录为未达标。
 
+## 阶段目标与方向规划
+
+完整的方向规划与验收跟踪工作簿在 [docs/planning/SpecHelix-实施与验收跟踪表.xlsx](docs/planning/SpecHelix-实施与验收跟踪表.xlsx)（说明见 [docs/planning/README.md](docs/planning/README.md)）。它是 v0.5.0 实施前的冻结规划模板（基线 v0.4.0 / commit `45d2f26`）；工作簿的空白状态栏不代表当前进度，当前实际进度以上文与 git 提交记录为准。
+
+### 阶段目标
+
+- **阶段 0（完成）**：冻结 v0.4.0 基线、性能数据、契约与验收口径，不直接改变产品行为。
+- **阶段 1–2（PR-01～PR-05，可信读取基础）**：把旧行为冻结成可执行契约；一次只读操作只采集一次源树；每个门禁前后独立严格核验；建立可丢弃的 SQLite 影子索引；实现可解释的快速命中与严格回退。当前 PR-01～PR-04 已完成，PR-05 正确性收口已完成，G2 性能目标待未来可信路径重新证明。
+- **阶段 3–4（PR-06～PR-09，执行、迁移与恢复）**：有界捕获门禁输出；默认按参数列表执行门禁；gates schema 2→3 的只读预演、应用与回滚；中断归档的幂等恢复与并发安全。
+- **阶段 5（PR-10～PR-11，可维护性）**：拆分单体服务，明确模块边界、依赖与覆盖率；提供按错误码定位、修复和复验的维护路径。
+- **阶段 6 与跨阶段（PR-12～PR-13，发布证据与 CI）**：版本号、测试数、覆盖率与安装包可由原始证据重建；用九个环境连续三次真实远端运行验证。
+- **综合（PR-14，发布判定）**：对同一候选汇总 G1–G12 与全部约束，只生成正式发布判定；未完成项不能补算为通过。
+
+### 发布门槛（G1–G12）
+
+G1 指纹契约一致；G2 可信 fast 热路径（当前未达标）；G3 1% 增量；G4 新进程 CLI/预热索引体验；G5 错误绿色防护；G6 证明与归档；G7 执行与资源上限；G8 迁移完整性；G9 归档恢复与并发；G10 历史兼容；G11 发布真实性；G12 跨平台 CI。
+
+同时遵守：冷启动不退化；门面 ≤300 行、核心模块原则上 ≤600 行、循环依赖 0；全局覆盖率 ≥85%、关键模块 ≥90%；运行时零第三方依赖并保持旧 API/CLI/JSON 兼容；`light` 只能新增，`standard`/`deep` 保留独立评审与 findings 阻断。具体阈值与证据要求见工作簿与实施手册。
+
+### v0.6 与 v0.7 方向（另行验收）
+
+- **v0.6：验证测试是否真正覆盖需求** —— 把 AC → 测试 → 运行 → 证据 → 评审串联起来，区分执行、通过、已评审、有效性已验证、过期、不稳定与未验证；用 RED→GREEN、反例验证和重复性检查补强“测试绿不等于需求被覆盖”的缺口。
+- **v0.7：让新用户能独立完成真实工作** —— 只读项目识别与引导、Spec Kit / OpenSpec 只读导入、可视追溯、匿名真实外部试用与一周对照；工作簿中的 M01–M10 是试用任务，不以开发者或 AI 演练替代真人。
+
 ## 命令速查
 
 | 命令 | 作用 |
@@ -152,12 +176,12 @@ spechelix/
   src/spechelix/         # 实现（规格、工件、指纹、工作区、评估、服务、CLI、索引、事件诊断）
     assets/              # 宪章、技能与模板
   tests/                 # 单元、服务、归档/回滚、CLI、指纹与回归测试
-  docs/                  # 架构、使用、兼容、边界、ADR、发布与迭代记录
+  docs/                  # 架构、使用、兼容、边界、实施规划、ADR、发布与迭代记录
   research/              # 上游报告、五案原文、红队评分与实测证据
   team/                  # 团队简报、红队章程与结论
   examples/              # 用 SpecHelix 自己开发并归档的样例
   .github/workflows/     # CI 配置
-  pyproject.toml, LICENSE, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, GLOSSARY.md
+  pyproject.toml, LICENSE, LICENSE-MIT, NO-CLAUDE.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, GLOSSARY.md
 ```
 
 ## 已知边界
@@ -174,6 +198,15 @@ spechelix/
 - v0.1 首版、v0.2 迭代一、v0.3 迭代二、v0.4 迭代三的完整过程、未通过记录与修复证据都保留在 [`docs/iterations/`](docs/iterations/) 与 [`research/evaluation/`](research/evaluation/)；最终 v0.4.0 重评通过，详见 [最终重评](research/evaluation/final-red-team-rereview.md) 与 [最终报告](docs/final-report.md)。
 - 完整风险边界与限制：[docs/limitations.md](docs/limitations.md)、[SECURITY.md](SECURITY.md)。
 - 贡献方式：[CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 一起开发
+
+这是一个仍在研发中的项目，欢迎一起开发、试用、提问题和贡献真实使用反馈：
+
+- **QQ 邮箱：1798131810@qq.com**（[发邮件](mailto:1798131810@qq.com)）
+- GitHub Issues：https://github.com/325555353533/SpecHelix/issues
+
+建议在邮件中说明你的使用场景、希望参与的方向（例如 PR-06 有界输出、PR-10 模块拆分、v0.7 引导与真实试用）以及可投入的时间。参与前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [LICENSE](LICENSE)。
 
 ## License
 
