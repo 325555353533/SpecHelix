@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,42 @@ def test_version_and_init_modes_in_process(
     assert code == 0 and data["ok"] is True and "cursor" in data["adapters"]
     code, out, err = invoke(capsys, root, "init", "--agent", "nonsense")
     assert code == 2
+
+
+@pytest.mark.parametrize("track", ["light", "standard", "deep"])
+def test_init_and_empty_next_suggestions_follow_the_default_track(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, track: str
+) -> None:
+    root = tmp_path / "onboarding"
+    code, out, err = invoke(capsys, root, "init", "--track", track, "--json")
+    assert code == 0, err
+    suggested = json.loads(out)["next"]
+    code, out, err = invoke(capsys, root, "next")
+    assert code == 0, err
+    empty_hint = out.split("Start one: ")[1].replace("<id>", "second-change")
+
+    for command in (suggested, empty_hint):
+        executable, *args = shlex.split(command)
+        assert executable == "spechelix" and args[0] == "new"
+        code, out, err = invoke(capsys, root, *args, "--json")
+        assert code == 0, err
+        assert json.loads(out)["change"]["track"] == track
+
+
+def test_init_force_distinguishes_a_fresh_project_from_a_refresh(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    code, out, err = invoke(capsys, tmp_path, "init", "--force", "--track", "deep")
+    assert code == 0, err
+    command = shlex.split(out.split("Next:")[1])
+    assert command[:3] == ["spechelix", "new", "first-change"]
+    code, out, err = invoke(capsys, tmp_path, *command[1:], "--json")
+    assert code == 0 and json.loads(out)["change"]["track"] == "deep", err
+
+    code, out, err = invoke(capsys, tmp_path, "init", "--force", "--json")
+    assert code == 0 and json.loads(out)["next"] == "spechelix status", err
+    code, out, err = invoke(capsys, tmp_path, "init", "--force")
+    assert code == 0 and out.rstrip().endswith("spechelix status"), err
 
 
 def test_status_next_new_human_and_json_paths(

@@ -75,6 +75,7 @@ def _load(args: argparse.Namespace) -> SpecHelix:
 
 def _cmd_init(args: argparse.Namespace) -> int:
     root = _resolve_root(args, for_init=True)
+    refreshing = args.force and (root / ".spechelix" / "config.json").is_file()
     service = SpecHelix.init(
         root,
         project=args.project,
@@ -83,6 +84,9 @@ def _cmd_init(args: argparse.Namespace) -> int:
         force=args.force,
     )
     ws = service.ws
+    # Let new select the project default. An adapter refresh can already have
+    # an active or archived first-change, so return to the dashboard instead.
+    next_command = "spechelix status" if refreshing else 'spechelix new first-change --title "First change"'
     if args.json:
         _emit_json(
             {
@@ -91,7 +95,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
                 "project": ws.project,
                 "default_track": ws.default_track,
                 "adapters": ws.adapters,
-                "next": 'spechelix new first-change --title "First change" --track light',
+                "next": next_command,
             }
         )
         return 0
@@ -102,7 +106,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
     print("  constitution: .spechelix/constitution.md")
     print("  agent guide: AGENTS.md + .spechelix/skills/spechelix/SKILL.md")
     print("Next:")
-    print('  spechelix new first-change --title "First change" --track light')
+    print(f"  {next_command}")
     return 0
 
 
@@ -178,7 +182,7 @@ def _cmd_next(args: argparse.Namespace) -> int:
         _emit_json(payload)
         return 0
     if not reports:
-        print('No active changes. Start one: spechelix new <id> --title "Outcome" --track light')
+        print('No active changes. Start one: spechelix new <id> --title "Outcome"')
         return 0
     for report in reports:
         print(f"{report.id} [{report.track}] - {report.phase}")
