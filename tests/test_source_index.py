@@ -407,9 +407,17 @@ def test_readonly_database_falls_back(tmp_path: Path) -> None:
             assert exc.value.reason == "database-error"
     finally:
         os.chmod(database, original_mode)
+        # A read-only WAL connection can leave sidecars with the main file's
+        # read-only mode on POSIX. Restore the whole fixture before reopening.
+        for suffix in ("-wal", "-shm"):
+            sidecar = database.with_name(database.name + suffix)
+            if sidecar.exists():
+                sidecar.chmod(original_mode)
     assert collect_source(root).code_digest  # strict read still works
     with _index_for(root, cache) as reopened:
-        assert reopened.shadow_sync(root).equal is True
+        recovered = reopened.shadow_sync(root)
+        assert recovered.equal is True
+        assert recovered.rows_updated == 1 and recovered.epoch == steady.epoch + 1
 
 
 def test_two_process_epoch_conflict_then_reread_recovers(tmp_path: Path) -> None:
