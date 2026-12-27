@@ -90,6 +90,31 @@ def test_different_changes_archiving_same_capability_concurrently_lose_no_requir
     assert not _archive_lock_path(root).exists()
 
 
+def test_change_named_archive_can_be_archived(svc: SpecHelix) -> None:
+    make_verified(svc, "archive", track="light")
+    result = svc.archive("archive")
+    assert result["reverified"] is True
+    assert svc.ws.archived_change_ids() == ["archive"]
+    assert not list((svc.ws.helix_dir / "locks").glob("*.lock"))
+    assert svc.doctor()["ok"] is True
+
+
+@pytest.mark.parametrize("holder", [
+    {"change_id": "archive", "operation": "prove"},
+    {"change_id": "other", "operation": "archive", "scope": "workspace"},
+])
+def test_change_named_archive_respects_existing_lock(svc: SpecHelix, holder: dict[str, str]) -> None:
+    make_verified(svc, "archive", track="light")
+    lock = _archive_lock_path(svc.root)
+    lock.write_text(json.dumps(holder), encoding="utf-8")
+    with pytest.raises(HelixError, match=r"archive\.lock") as excinfo:
+        svc.archive("archive")
+    assert excinfo.value.exit_code == 2
+    assert json.loads(lock.read_text(encoding="utf-8")) == holder
+    assert not svc.ws.canonical_path("auth").exists()
+    assert svc.ws.active_change_ids() == ["archive"]
+
+
 def test_manual_archive_lock_file_blocks_other_changes_and_doctor_reports_it(svc: SpecHelix) -> None:
     root = svc.root
     make_verified(svc, "victim", title="Archive victim", track="light")
