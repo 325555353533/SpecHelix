@@ -39,6 +39,7 @@ from .util import read_text, sha256_file, validate_capability
 from .workspace import Workspace
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .fingerprint_service import FingerprintService
     from .snapshot import ReadScope
 
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
@@ -64,11 +65,42 @@ def _add(
     issues.append(Issue(code=code, message=message, hint=hint, severity=severity))
 
 
+class _ManifestChanged(Exception):
+    """The active manifest changed between parsing and the fast read."""
+
+
 def evaluate_change(
-    workspace: Workspace, change_id: str, *, scope: ReadScope | None = None
+    workspace: Workspace,
+    change_id: str,
+    *,
+    scope: ReadScope | None = None,
+    fingerprint_service: FingerprintService | None = None,
 ) -> ChangeReport:
     """Evaluate a single active change and return its derived status."""
 
+    for attempt in range(2):
+        try:
+            return _evaluate_change_once(
+                workspace,
+                change_id,
+                scope=scope,
+                fingerprint_service=fingerprint_service,
+            )
+        except _ManifestChanged:
+            if attempt:
+                raise HelixError(
+                    "change.json changed while the change was being evaluated; retry the command."
+                ) from None
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _evaluate_change_once(
+    workspace: Workspace,
+    change_id: str,
+    *,
+    scope: ReadScope | None = None,
+    fingerprint_service: FingerprintService | None = None,
+) -> ChangeReport:
     cdir = workspace.changes_dir / change_id
     manifest, manifest_issues = workspace.parse_manifest(cdir)
     if manifest is None:
@@ -92,6 +124,7 @@ def evaluate_change(
     plan_ok = True
     baseline_stale = False
     gates_config_ok = True
+    fingerprint_payload: dict[str, Any] | None = None
     delta_req_ids: set[str] = set()
     delta_ac_ids: set[str] = set()
 
@@ -301,7 +334,13 @@ def evaluate_change(
                     )
 
     # --------------------------------------------------- canonical & baseline
-    if scope is None:
+    if fingerprint_service is not None:
+        fingerprint_result = fingerprint_service.compute(cdir, manifest, mode="fast")
+        if fingerprint_result.manifest_changed:
+            raise _ManifestChanged
+        current_fp = fingerprint_result.fingerprint
+        fingerprint_payload = fingerprint_result.to_dict()
+    elif scope is None:
         current_fp = compute_fingerprint(workspace.root, cdir, manifest)
     else:
         current_fp = bind_change(scope.source_once(), cdir, manifest)
@@ -781,6 +820,7 @@ def evaluate_change(
         can_archive=can_archive,
         acceptance_total=len(active_acs),
         acceptance_covered=sum(1 for state in coverage.values() if state == "passed"),
+        fingerprint=fingerprint_payload,
     )
 
     steps: list[str] = []

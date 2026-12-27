@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -188,6 +189,23 @@ class SourceSnapshot:
     code_digest: str
     file_count: int
     git_context: GitContext
+    file_digests: tuple[str, ...] = ()
+    collected_at: str = field(default="", compare=False)
+    git_collected_at: str = field(default="", compare=False)
+
+
+def source_digest_from_records(
+    paths: tuple[str, ...] | list[str], file_digests: tuple[str, ...] | list[str]
+) -> str:
+    """Replay the v2 ``path + NUL + hex digest + NUL`` stream in path order."""
+
+    digest = hashlib.sha256()
+    for rel, file_digest in zip(paths, file_digests, strict=True):
+        digest.update(rel.encode("utf-8", errors="surrogateescape"))
+        digest.update(b"\0")
+        digest.update(file_digest.encode("ascii"))
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def _run_git(
@@ -202,12 +220,15 @@ def _run_git(
         diagnostics.git_subprocess_count += 1
         diagnostics.git_subcommands[category] = diagnostics.git_subcommands.get(category, 0) + 1
     try:
+        env = os.environ.copy()
+        env["GIT_OPTIONAL_LOCKS"] = "0"
         return subprocess.run(
             [git, "-C", str(root), *args],
             input=stdin,
             capture_output=True,
             timeout=timeout,
             check=False,
+            env=env,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -398,6 +419,7 @@ def collect_source(root: Path, *, strict_unstable: bool = False) -> SourceSnapsh
     """
 
     root = root.resolve()
+    collected_at = datetime.now(UTC).isoformat()
     diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
     enum_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
     is_repo = _is_git_repo(root)
@@ -405,13 +427,11 @@ def collect_source(root: Path, *, strict_unstable: bool = False) -> SourceSnapsh
     _add_timing(diagnostics, "enumerate", enum_started_ns)
 
     hash_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
-    digest = hashlib.sha256()
     hash_file = _hash_file_for_snapshot if strict_unstable else _hash_file_for_fingerprint
+    file_digests: list[str] = []
     for rel in paths:
-        digest.update(rel.encode("utf-8", errors="surrogateescape"))
-        digest.update(b"\0")
-        digest.update(hash_file(root / rel).encode("ascii"))
-        digest.update(b"\0")
+        file_digests.append(hash_file(root / rel))
+    digest = source_digest_from_records(paths, file_digests)
     _add_timing(diagnostics, "content_hash", hash_started_ns)
 
     git_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
@@ -420,9 +440,12 @@ def collect_source(root: Path, *, strict_unstable: bool = False) -> SourceSnapsh
     return SourceSnapshot(
         root=root,
         paths=tuple(paths),
-        code_digest=digest.hexdigest(),
+        code_digest=digest,
         file_count=len(paths),
         git_context=git_context,
+        file_digests=tuple(file_digests),
+        collected_at=collected_at,
+        git_collected_at=datetime.now(UTC).isoformat(),
     )
 
 

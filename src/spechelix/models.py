@@ -199,6 +199,7 @@ class ChangeReport:
     can_archive: bool = False
     acceptance_total: int = 0
     acceptance_covered: int = 0
+    fingerprint: dict[str, Any] | None = None
 
     @property
     def errors(self) -> list[Issue]:
@@ -219,7 +220,7 @@ class ChangeReport:
         return sum(1 for status in self.gate_statuses if status.ok)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "id": self.id,
             "title": self.title,
             "track": self.track,
@@ -253,3 +254,6 @@ class ChangeReport:
             ],
             "task_list": [task.to_dict() for task in self.tasks],
         }
+        if self.fingerprint is not None:
+            payload["fingerprint"] = dict(self.fingerprint)
+        return payload

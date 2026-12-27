@@ -187,8 +187,15 @@ def _cmd_next(args: argparse.Namespace) -> int:
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
+    requested_mode = getattr(args, "fingerprint_mode", None)
+    if args.strict and requested_mode == "fast":
+        raise HelixError(
+            "--strict cannot be combined with --fingerprint-mode fast.",
+            exit_code=2,
+        )
     service = _load(args)
-    reports = service.check(args.change_id)
+    fingerprint_mode = requested_mode or "strict"
+    reports = service.check(args.change_id, fingerprint_mode=fingerprint_mode)
     if args.strict:
         ok = all(not report.errors and not report.warnings for report in reports)
     else:
@@ -198,6 +205,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
         "strict": bool(args.strict),
         "changes": [report.to_dict() for report in reports],
     }
+    if fingerprint_mode == "fast":
+        payload["fingerprint_mode"] = "fast"
     if args.json:
         _emit_json(payload)
         return 0 if ok else 1
@@ -214,6 +223,16 @@ def _cmd_check(args: argparse.Namespace) -> int:
             )
         else:
             print(f"[FAIL] {report.id} [{report.track}] phase={report.phase}")
+        if report.fingerprint is not None:
+            fingerprint = report.fingerprint
+            print(
+                "  fingerprint: "
+                f"requested={fingerprint.get('requested_mode')} "
+                f"effective={fingerprint.get('effective_mode')} "
+                f"hit={fingerprint.get('hit_source')} "
+                f"fallback={fingerprint.get('fallback_reason')} "
+                f"rehashed={len(fingerprint.get('rehashed_files', []))}"
+            )
         _print_report_issues(report)
         if report.next_steps and not report.verified:
             print("  Next:")
@@ -584,6 +603,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("check", help="Validate specs, traceability, gates, evidence freshness, and reviews.")
     p.add_argument("change_id", nargs="?", help="Active change id (default: all active changes).")
     p.add_argument("--strict", action="store_true", help="Treat warnings as failures too.")
+    p.add_argument(
+        "--fingerprint-mode",
+        choices=("strict", "fast"),
+        default=None,
+        help="Explicit fingerprint mode for check; default is strict full content verification.",
+    )
     p.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     p.set_defaults(func=_cmd_check)
 

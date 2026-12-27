@@ -22,6 +22,7 @@ from . import LOCK_SCHEMA_VERSION, SCHEMA_VERSION, __version__
 from .artifacts import parse_gates_document, set_task_checkbox
 from .errors import ArchiveBlockedError, HelixError
 from .evaluation import evaluate_change
+from .event_source import UsnJournalEventSource
 from .findings import (
     BLOCKING_SEVERITIES,
     fold_finding_records,
@@ -36,6 +37,7 @@ from .fingerprint import (
     fingerprint_diagnostics_active,
     record_diagnostic_timing,
 )
+from .fingerprint_service import FingerprintService
 from .models import (
     REVIEW_MODES,
     VERDICTS,
@@ -166,6 +168,7 @@ class SpecHelix:
 
     def __init__(self, workspace: Workspace) -> None:
         self.ws = workspace
+        self._fast_fingerprint_service: FingerprintService | None = None
 
     @classmethod
     def load(cls, root: Path | str = ".") -> SpecHelix:
@@ -408,14 +411,21 @@ class SpecHelix:
         change_id: str | None = None,
         *,
         scope: ReadScope | None = None,
+        fingerprint_mode: str = "strict",
     ) -> list[ChangeReport]:
         """Evaluate one active change, or all active changes when omitted.
 
         All evaluations in this call share one lazily collected source
         snapshot.  Per-change artifacts, evidence, reviews and findings are
-        still re-read for every change.
+        still re-read for every change.  ``fingerprint_mode="fast"`` opts into
+        the explicit labelled fast path; the default remains the full strict
+        read and rejects a caller-provided shared scope when combined with fast.
         """
 
+        if fingerprint_mode not in ("strict", "fast"):
+            raise ValueError("unknown fingerprint mode")
+        if fingerprint_mode == "fast" and scope is not None:
+            raise ValueError("a ReadScope cannot be combined with fingerprint_mode='fast'")
         if change_id is not None:
             path = self.ws.change_dir(change_id)
             ids = [path.name]
@@ -423,6 +433,28 @@ class SpecHelix:
             ids = self.ws.active_change_ids()
         if not ids:
             return []
+        if fingerprint_mode == "fast":
+            if self._fast_fingerprint_service is None:
+                self._fast_fingerprint_service = FingerprintService(
+                    self.ws.root,
+                    events=UsnJournalEventSource(self.ws.root),
+                )
+            fast_service = self._fast_fingerprint_service
+            diagnostics_active = fingerprint_diagnostics_active()
+            started_ns = time.perf_counter_ns() if diagnostics_active else 0
+            try:
+                reports = [
+                    evaluate_change(
+                        self.ws,
+                        cid,
+                        fingerprint_service=fast_service,
+                    )
+                    for cid in ids
+                ]
+            finally:
+                if diagnostics_active:
+                    record_diagnostic_timing("total", started_ns)
+            return reports
         read_scope = scope if scope is not None else ReadScope(self.ws, mode="strict")
         # A caller-provided scope is single-use and bound to this workspace.
         read_scope.claim(self.ws)

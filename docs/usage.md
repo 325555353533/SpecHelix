@@ -151,7 +151,7 @@ The system MUST reject session tokens after their expiry time.
 | `spechelix new <id> --title …` | 创建带轨道模板的变更 | `--track`, `--capability`（可重复，默认 core）, `--author`, `--json` |
 | `spechelix status` | 项目看板 | `--json` |
 | `spechelix next [id]` | 确定性下一步 | `--json` |
-| `spechelix check [id]` | 结构/追溯/证据/评审/基线检查 | `--strict`（警告也算失败）, `--json` |
+| `spechelix check [id]` | 结构/追溯/证据/评审/基线检查 | `--strict`（警告也算失败）, `--fingerprint-mode strict\|fast`, `--json` |
 | `spechelix prove <id>` | 运行门禁、校验结构化报告并记录证据 | `--gate ID`（可重复）, `--all`（默认）, `--timeout 1..3600`, `--json` |
 | `spechelix review <id>` | 记录非作者评审、raise/resolve findings | `--reviewer`, `--mode independent\|adversarial`, `--verdict pass\|changes-requested`, `--notes`, `--finding ID:SEVERITY:SUMMARY`（可重复）, `--resolve ID`（可重复）, `--json` |
 | `spechelix task <id> <task>` | 勾选/重开任务 | `--undone`, `--json` |
@@ -178,10 +178,25 @@ The system MUST reject session tokens after their expiry time.
 - PR-02 后，同一查询共享一次源树采集与 Git 顶层探测（`top_level_probe` 1 次、总 Git 子进程 5 次）。默认关闭时新路径也不读取计时器；`ReadScope(measure_timing=True)` 仅用于显式测量脚本。
 - 诊断只帮助定位（例如 10k 文件 p95 的耗时在枚举或 Git 子进程），不是性能验收的唯一证据，也不改变 `digest`/`code_digest` 的语义。
 
+### 显式 fast 指纹（v0.5.0 PR-05）
+
+默认 `check` 与 `FingerprintService.compute(mode="strict")` 仍完整读取源树。只有显式选择才进入带标签的快速路径：
+
+```powershell
+spechelix check bench-change --fingerprint-mode fast --json
+```
+
+- `check --strict` 表示“警告也失败”，仍走完整内容核验；与 `--fingerprint-mode fast` 同时使用会以退出码 2 清晰拒绝。`prove`、`archive`、`review` 等写入口不接受该旗标。
+- `FingerprintService` / `FingerprintResult` 位于 `spechelix.fingerprint_service`。结果保留旧的 `digest`、`code_digest`、`file_count`、`track`、`git` 字段，并标明 `requested_mode`、`effective_mode`、`hit_source`、`fallback_reason`、`watcher_instance`、`watcher_generation`、`watcher_continuous`、`rehashed_files`、`git_audit_stale`、`git_audit_collected_at` 与该源码快照的 `source_collected_at`。快速命中复用旧 Git 审计时 `git_audit_stale=true`，正式证明与评审仍重新获取真实审计信息。
+- JSON 中只有显式 fast 才在顶层增加 `fingerprint_mode:"fast"`，并在每个变更下增加 `fingerprint` 诊断对象；默认/显式 strict 不增加这些字段，旧输出字段不变。
+- 当前可信事件后端是 **Windows 本地固定卷的 NTFS USN 变更日志**（`FSCTL_QUERY_USN_JOURNAL` + 未提权 `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL`）。`NextUsn` 作为内核有序同步点；普通内容写入只重哈希快照中已知的普通文件并严格按 v2 `path + NUL + 文件摘要 + NUL` 顺序重放。静态命中不运行 Git 子进程，也不遍历/stat 全部源文件。
+- 新增、删除、重命名、硬链接/重解析点、目录变化、`.gitignore`/自定义索引/外部 Git 配置或忽略文件变化、journal 回卷/读取错误、watcher 关闭、并发写入或根身份变化，都会带原因严格回退。非 Windows、网络盘、非 NTFS、链接越界、外置 Git 元数据或 Git 配置 includes 等无法证明覆盖的输入也会回退；不会以“队列为空”或“等了一会儿”放行旧摘要。
+- `fast` 是进程内镜像：同一 Python 进程/同一 `SpecHelix` 实例重复调用可命中；每次新 CLI 进程没有先前镜像，因此首次显式 fast 会以 `cache-cold` 严格回退并在本次进程内预热。实测与回退率见 PR-05 性能报告，不把 CLI 冷进程伪装成热命中。
+
 ### JSON 输出速览
 
 - `new --json`: `{ok, change: ChangeReport}`
-- `check [id] --json`: `{ok, strict, changes: [ChangeReport]}`
+- `check [id] --json`: `{ok, strict, changes: [ChangeReport]}`；显式 fast 另加顶层 `fingerprint_mode` 与每个变更的 `fingerprint` 诊断对象。
 - `next --json`: `{ok, changes: [{id,title,track,phase,next_steps}]}`
 - `prove --json`: `{change, passed, purpose:"prove", results: [{gate,purpose,passed,exit_code,timed_out,fingerprint_changed,fingerprint,duration_ms,recorded_at,evidence_path,detail,command,result,result_error,report_path,report_sha256}]}`；`result` 是 `{tests_run,tests_passed,tests_failed,tests_errors,tests_skipped}` 或 `null`。
 - `review --json`: `{change,reviewer,mode,verdict,fresh,recorded_at,evidence_path,fingerprint}`

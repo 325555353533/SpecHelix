@@ -44,6 +44,9 @@ SpecHelix v0.4 用以下原则整合三者：
 | `specs.py` | 需求/AC 语法、规范文件与增量解析、确定性合并与渲染 | `parse_canonical`, `parse_delta`, `merge_delta`, `render_canonical` |
 | `artifacts.py` | `##` 章节抽取（忽略 HTML 注释/围栏）、任务复选框、门禁 JSON 校验 | `extract_h2_sections`, `parse_tasks`, `set_task_checkbox`, `parse_gates_document` |
 | `fingerprint.py` | 工作区输入指纹；Git 感知/纯文件系统回退；Git 审计快照 | `compute_fingerprint`, `list_source_files`, `hash_source_tree` |
+| `fingerprint_service.py` | 只读镜像、strict/fast 标签、增量重哈希与严格回退 | `FingerprintService.compute`, `FingerprintResult` |
+| `event_source.py` | 可替换事件源；Windows NTFS USN 世代、文件 ID 映射与结构变化识别 | `UsnJournalEventSource`, `EventSource`, `EventIdentityMap` |
+| `git_guard.py` | 覆盖 USN 无法观察的外部 Git 配置/忽略输入 | `capture_git_guard`, `GitGuard.token` |
 | `workspace.py` | 布局、初始化/刷新、适配器、AGENTS 托管块、manifest 校验 | `Workspace.init`, `Workspace.load`, `validate_manifest_data` |
 | `evaluation.py` | 纯读评估：需求/任务/门禁/证据/评审/基线→`ChangeReport` | `evaluate_change` |
 | `service.py` | 唯一写门面：创建、证明、评审、勾选、变基、归档、doctor | `SpecHelix.*` 公共方法 |
@@ -51,6 +54,8 @@ SpecHelix v0.4 用以下原则整合三者：
 | `templates.py` + `assets/` | 随包分发的宪章、技能、提案/设计/增量/任务模板 | 模板产物与解析器往返测试 |
 
 `specs.py` 不依赖 I/O；`evaluation.py` 只读文件，不写状态；`service.py` 承担所有写入。这样，解析/合并/规则可被单元测试穷尽，状态变更只有一个审计入口。
+
+PR-05 的 fast 路径仍是只读观察：USN `NextUsn` 提供世代有序同步点，已知普通文件的内容改写只重哈希变化文件并按原 v2 顺序重放；新增、删除、重命名、硬链接/目录、Git 元数据/忽略规则、外部不可覆盖输入、journal 回卷或并发写入均撤销信任并带原因严格回退。默认 `check`、`prove`、`archive`、`review` 不启用 fast，审计字段在快速命中时显式标为未刷新。
 
 ## 3. 领域对象与磁盘布局
 
