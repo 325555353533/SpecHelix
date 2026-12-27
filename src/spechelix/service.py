@@ -12,7 +12,7 @@ import socket
 import subprocess
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -270,7 +270,8 @@ class SpecHelix:
         Per-change locks do not protect two different changes that touch the same
         capability. Every archive therefore also takes this workspace-scoped lock
         before reading/merging canonical specs. Lock order is always per-change
-        lock then archive lock. Conflicts are explicit (exit 2); callers must wait
+        lock then archive lock (one file for a change named "archive").
+        Conflicts are explicit (exit 2); callers must wait
         and re-check because the winning archive may have changed their baseline.
         """
 
@@ -1322,7 +1323,10 @@ class SpecHelix:
         """
 
         cdir = self.ws.change_dir(change_id)
-        with self._change_lock(change_id, "archive"), self._project_archive_lock(change_id):
+        # For the valid id "archive", archive.lock already protects both scopes.
+        # Acquire it once, keeping the same lock path as other writers and older clients.
+        change_lock = nullcontext() if change_id == "archive" else self._change_lock(change_id, "archive")
+        with change_lock, self._project_archive_lock(change_id):
             return self._archive_locked(cdir, change_id)
 
     def _archive_locked(self, cdir: Path, change_id: str) -> dict[str, Any]:
