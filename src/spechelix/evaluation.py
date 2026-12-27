@@ -336,7 +336,7 @@ def _evaluate_change_once(
     # --------------------------------------------------- canonical & baseline
     if fingerprint_service is not None:
         fingerprint_result = fingerprint_service.compute(cdir, manifest, mode="fast")
-        if fingerprint_result.manifest_changed:
+        if fingerprint_result.manifest_changed or fingerprint_result.binding_changed:
             raise _ManifestChanged
         current_fp = fingerprint_result.fingerprint
         fingerprint_payload = fingerprint_result.to_dict()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,8 +14,9 @@ import pytest
 from conftest import cdir
 
 from spechelix import cli
+from spechelix import fingerprint as fp_module
 from spechelix import fingerprint_service as fs
-from spechelix.fingerprint import compute_fingerprint
+from spechelix.fingerprint import SourceUnstableError, compute_fingerprint
 from spechelix.service import SpecHelix
 
 
@@ -245,10 +247,8 @@ def test_service_reports_unreadable_manifest_instead_of_trusting_old_one(
     service = fs.FingerprintService(svc.root, events=events)
     service.compute(change_dir, manifest)
     (change_dir / "change.json").unlink()
-    result = service.compute(change_dir, manifest, mode="fast")
-    assert result.effective_mode == "strict"
-    assert result.fallback_reason == "manifest-unreadable"
-    assert result.manifest_changed is True
+    with pytest.raises(SourceUnstableError, match="manifest"):
+        service.compute(change_dir, manifest, mode="fast")
 
 
 def test_handle_close_and_journal_wrap_are_explicit_fallbacks(
@@ -305,8 +305,8 @@ def test_real_usn_static_immediate_change_and_in_progress_writer(
             writer.flush()
             os.fsync(writer.fileno())
             observed = service.compute(change_dir, manifest, mode="fast")
-            assert observed.effective_mode == "fast"
-            assert observed.hit_source == "incremental-rehash"
+            assert observed.effective_mode == "strict"
+            assert observed.fallback_reason == "active-writer"
             assert observed.code_digest == compute_fingerprint(
                 svc.root, change_dir, manifest
             ).code_digest
@@ -361,8 +361,7 @@ def test_real_usn_structural_changes_fall_back(
         assert first_after.effective_mode == "strict"
         assert first_after.fallback_reason in {"concurrent-change", "path-set-changed"}
         second_after = service.compute(change_dir, manifest, mode="fast")
-        assert second_after.effective_mode == "strict"
-        assert second_after.fallback_reason == "cache-cold"
+        assert second_after.effective_mode == "fast"
         third_after = service.compute(change_dir, manifest, mode="fast")
         assert third_after.effective_mode == "fast"
         assert third_after.digest == compute_fingerprint(
@@ -603,8 +602,7 @@ def test_replay_source_tolerates_only_unrelated_volume_generation_noise(
     )
     second = service.compute(change_dir, manifest, mode="fast")
     if source_changed:
-        assert second.effective_mode == "strict"
-        assert second.fallback_reason == "cache-cold"
+        assert second.effective_mode == "fast"
     else:
         assert second.effective_mode == "fast"
         assert second.hit_source == "mirror-reuse"
@@ -637,3 +635,325 @@ def test_fast_replay_ignores_unrelated_volume_noise_after_bind(
     assert fast.effective_mode == "fast"
     assert fast.hit_source == "mirror-reuse"
     assert fast.watcher_generation == 2
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_real_usn_active_writer_stays_strict_until_closed(svc: SpecHelix) -> None:
+    change_dir, manifest = _setup(svc)
+    source = svc.root / "app.py"
+    source.write_bytes(b"AAAA\n")
+    events = fs.UsnJournalEventSource(svc.root)
+    service = fs.FingerprintService(svc.root, events=events)
+    try:
+        service.compute(change_dir, manifest, mode="fast")
+        assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
+        with source.open("r+b", buffering=0) as writer:
+            writer.write(b"AAAA")
+            os.fsync(writer.fileno())
+            first = service.compute(change_dir, manifest, mode="fast")
+            assert first.effective_mode == "strict"
+            assert first.fallback_reason == "active-writer"
+            assert first.digest == compute_fingerprint(
+                svc.root, change_dir, manifest
+            ).digest
+            writer.seek(0)
+            writer.write(b"BBBB")
+            os.fsync(writer.fileno())
+            second = service.compute(change_dir, manifest, mode="fast")
+            assert second.effective_mode == "strict"
+            assert second.fallback_reason == "active-writer"
+            assert second.digest == compute_fingerprint(
+                svc.root, change_dir, manifest
+            ).digest
+        after = service.compute(change_dir, manifest, mode="fast")
+        assert after.effective_mode == "fast"
+        assert after.digest == compute_fingerprint(
+            svc.root, change_dir, manifest
+        ).digest
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_real_usn_preopen_writer_is_not_reused_until_closed(svc: SpecHelix) -> None:
+    change_dir, manifest = _setup(svc)
+    source = svc.root / "app.py"
+    source.write_bytes(b"AAAA\n")
+    events = fs.UsnJournalEventSource(svc.root)
+    service = fs.FingerprintService(svc.root, events=events)
+    try:
+        with source.open("r+b", buffering=0) as writer:
+            writer.write(b"AAAA")
+            os.fsync(writer.fileno())
+            cold = service.compute(change_dir, manifest, mode="fast")
+            assert cold.effective_mode == "strict"
+            writer.seek(0)
+            writer.write(b"BBBB")
+            os.fsync(writer.fileno())
+            fast = service.compute(change_dir, manifest, mode="fast")
+            assert fast.effective_mode == "strict"
+            assert fast.digest == compute_fingerprint(
+                svc.root, change_dir, manifest
+            ).digest
+        after = service.compute(change_dir, manifest, mode="fast")
+        assert after.effective_mode == "fast"
+        assert after.digest == compute_fingerprint(
+            svc.root, change_dir, manifest
+        ).digest
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_real_usn_hardlink_written_through_ignored_alias_falls_back(
+    svc: SpecHelix,
+) -> None:
+    change_dir, manifest = _setup(svc)
+    source = svc.root / "app.py"
+    source.write_bytes(b"AAAA\n")
+    alias = svc.root / ".spechelix" / "alias"
+    source.rename(alias)
+    source.hardlink_to(alias)
+    events = fs.UsnJournalEventSource(svc.root)
+    service = fs.FingerprintService(svc.root, events=events)
+    try:
+        service.compute(change_dir, manifest, mode="fast")
+        assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
+        alias.write_bytes(b"BBBB\n")
+        changed = service.compute(change_dir, manifest, mode="fast")
+        assert changed.effective_mode == "strict"
+        assert changed.fallback_reason == "path-set-changed"
+        assert changed.digest == compute_fingerprint(
+            svc.root, change_dir, manifest
+        ).digest
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_xdg_default_ignore_creation_invalidates_mirror(
+    svc: SpecHelix,
+    index_git_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root = svc.root
+    gf.init_git(root)
+    (root / "app.py").write_bytes(b"a\n")
+    xdg = tmp_path / "xdg"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    svc.new_change("xdg-ignore", "XDG ignore", track="light", capabilities=["auth"], author="Alice")
+    change_dir = cdir(root, "xdg-ignore")
+    manifest = svc.ws.read_manifest(change_dir)
+    events = fs.UsnJournalEventSource(root)
+    service = fs.FingerprintService(root, events=events)
+    try:
+        service.compute(change_dir, manifest, mode="fast")
+        assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
+        (xdg / "git").mkdir(parents=True)
+        (xdg / "git" / "ignore").write_bytes(b"app.py\n")
+        changed = service.compute(change_dir, manifest, mode="fast")
+        assert changed.effective_mode == "strict"
+        assert changed.fallback_reason == "git-inputs-changed"
+        assert changed.digest == compute_fingerprint(root, change_dir, manifest).digest
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_missing_git_include_disables_fast_before_target_appears(
+    svc: SpecHelix, index_git_env: None, tmp_path: Path
+) -> None:
+    root = svc.root
+    gf.init_git(root)
+    (root / "app.py").write_bytes(b"a\n")
+    include = tmp_path / "later.gitconfig"
+    subprocess.run(
+        ["git", "-C", str(root), "config", "include.path", include.as_posix()],
+        check=True,
+        capture_output=True,
+        env=os.environ.copy(),
+    )
+    svc.new_change("git-include", "Git include", track="light", capabilities=["auth"], author="Alice")
+    change_dir = cdir(root, "git-include")
+    manifest = svc.ws.read_manifest(change_dir)
+    external = tmp_path / "include-ignore"
+    external.write_bytes(b"app.py\n")
+    events = fs.UsnJournalEventSource(root)
+    service = fs.FingerprintService(root, events=events)
+    try:
+        before = service.compute(change_dir, manifest, mode="fast")
+        assert before.effective_mode == "strict"
+        assert before.fallback_reason == "git-config-includes-unsupported"
+        include.write_text(
+            "[core]\n excludesFile = " + external.as_posix() + "\n",
+            encoding="utf-8",
+        )
+        after = service.compute(change_dir, manifest, mode="fast")
+        assert after.effective_mode == "strict"
+        assert after.fallback_reason == "git-config-includes-unsupported"
+        assert after.digest == compute_fingerprint(root, change_dir, manifest).digest
+        assert after.file_count == compute_fingerprint(
+            root, change_dir, manifest
+        ).file_count
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_external_ignore_change_during_scan_is_retried_to_current_result(
+    svc: SpecHelix,
+    index_git_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root = svc.root
+    gf.init_git(root)
+    (root / "app.py").write_bytes(b"a\n")
+    external = tmp_path / "external-ignore"
+    external.write_bytes(b"*.other\n")
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "config",
+            "core.excludesFile",
+            external.as_posix(),
+        ],
+        check=True,
+        capture_output=True,
+        env=os.environ.copy(),
+    )
+    svc.new_change("ignore-race", "Ignore race", track="light", capabilities=["auth"], author="Alice")
+    change_dir = cdir(root, "ignore-race")
+    manifest = svc.ws.read_manifest(change_dir)
+    events = fs.UsnJournalEventSource(root)
+    service = fs.FingerprintService(root, events=events)
+    original_collect = fs.collect_source
+    calls = [0]
+
+    def collect_then_ignore(*args, **kwargs):
+        snapshot = original_collect(*args, **kwargs)
+        if calls[0] == 0:
+            calls[0] = 1
+            external.write_bytes(b"app.py\n")
+        return snapshot
+
+    monkeypatch.setattr(fs, "collect_source", collect_then_ignore)
+    try:
+        result = service.compute(change_dir, manifest, mode="fast")
+        assert result.effective_mode == "strict"
+        assert result.fallback_reason == "git-inputs-changed"
+        assert result.digest == compute_fingerprint(
+            root, change_dir, manifest
+        ).digest
+        assert result.file_count == compute_fingerprint(
+            root, change_dir, manifest
+        ).file_count
+        after = service.compute(change_dir, manifest, mode="fast")
+        assert after.effective_mode == "fast"
+        assert after.digest == result.digest
+    finally:
+        service.close()
+
+
+def test_service_close_releases_fast_resources(svc: SpecHelix) -> None:
+    svc.new_change("close-fast", "Close fast", track="light", capabilities=["auth"], author="Alice")
+    svc.check("close-fast", fingerprint_mode="fast")
+    service = svc._fast_fingerprint_service
+    assert service is not None
+    events = service.events
+    svc.close()
+    assert svc._fast_fingerprint_service is None
+    assert getattr(events, "_handle", None) is None
+
+
+def test_binding_change_during_bind_retries_to_current_fingerprint(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_dir, manifest = _setup(svc)
+    (svc.root / "app.py").write_bytes(b"a\n")
+    events = FakeEvents()
+    service = fs.FingerprintService(svc.root, events=events)
+    service.compute(change_dir, manifest, mode="fast")
+    original = fp_module._file_sha
+    armed = [True]
+
+    def read_then_change(path):
+        digest = original(path)
+        if armed[0] and path == change_dir / "proposal.md":
+            armed[0] = False
+            path.write_bytes(path.read_bytes() + b"\nchanged during bind\n")
+        return digest
+
+    monkeypatch.setattr(fp_module, "_file_sha", read_then_change)
+    result = service.compute(change_dir, manifest, mode="fast")
+    assert armed[0] is False
+    assert result.effective_mode == "strict"
+    assert result.binding_changed is True
+    assert result.digest == compute_fingerprint(svc.root, change_dir, manifest).digest
+
+
+def test_second_reader_during_final_publish_never_observes_old_mirror(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_dir, manifest = _setup(svc)
+    source = svc.root / "app.py"
+    source.write_bytes(b"AAAA\n")
+    events = FakeEvents()
+    events.supports_generation_replay = True  # type: ignore[attr-defined]
+    service = fs.FingerprintService(svc.root, events=events)
+    original_collect = fs.collect_source
+    calls = [0]
+
+    def collect_then_write(*args, **kwargs):
+        snapshot = original_collect(*args, **kwargs)
+        if threading.current_thread() != threading.main_thread() and calls[0] == 0:
+            calls[0] = 1
+            source.write_bytes(b"BBBB\n")
+            events.generation = 2
+            events.changes = fs.EventChanges(
+                paths=("app.py",), through_generation=2
+            )
+        return snapshot
+
+    original_publish = service._publish_mirror
+    published = threading.Event()
+    release = threading.Event()
+
+    def pause_after_publish(mirror, expected_version=None):
+        result = original_publish(mirror, expected_version)
+        if threading.current_thread() != threading.main_thread():
+            published.set()
+            assert release.wait(20)
+        return result
+
+    monkeypatch.setattr(fs, "collect_source", collect_then_write)
+    monkeypatch.setattr(service, "_publish_mirror", pause_after_publish)
+    # Establish the old digest for comparison, then clear the mirror so the
+    # worker must perform a strict read that observes the injected write.
+    old_digest = compute_fingerprint(svc.root, change_dir, manifest).digest
+    service.clear_mirror()
+    errors: list[BaseException] = []
+
+    def first_reader():
+        try:
+            service.compute(change_dir, manifest, mode="fast")
+        except BaseException as exc:  # pragma: no cover - surfaced below
+            errors.append(exc)
+
+    thread = threading.Thread(target=first_reader)
+    thread.start()
+    assert published.wait(20)
+    try:
+        second = service.compute(change_dir, manifest, mode="fast")
+        strict = compute_fingerprint(svc.root, change_dir, manifest)
+        assert second.digest == strict.digest
+        assert second.code_digest == strict.code_digest
+        assert second.digest != old_digest
+    finally:
+        release.set()
+        thread.join(20)
+    assert not thread.is_alive()
+    assert not errors

@@ -48,6 +48,7 @@ class GitGuard:
     external_files: tuple[Path, ...]
     git_directories: tuple[Path, ...]
     invalidate_paths: tuple[Path, ...]
+    is_git_repo: bool = False
 
     def _environment_token(self) -> str:
         values: dict[str, str] = {}
@@ -139,17 +140,18 @@ def _rev_parse(
 
 def _config_paths(
     root: Path,
-) -> tuple[set[Path], set[Path], str | None, str | None]:
+) -> tuple[set[Path], set[Path], str | None, str | None, str | None]:
     """Return effective config locations, ``core.excludesFile`` and an error."""
 
     result = _run(root, ["config", "--list", "--show-origin", "--includes", "-z"])
     if result is None:
-        return set(), set(), None, "git-config-unavailable"
+        return set(), set(), None, None, "git-config-unavailable"
     if result.returncode != 0:
-        return set(), set(), None, "git-config-unavailable"
+        return set(), set(), None, None, "git-config-unavailable"
     tokens = result.stdout.split(b"\0")
     origins: set[Path] = set()
     excludes_text: str | None = None
+    has_include = False
     for index in range(0, len(tokens) - 1, 2):
         origin_token, key_value = tokens[index], tokens[index + 1]
         text = origin_token.decode("utf-8", errors="surrogateescape")
@@ -159,28 +161,39 @@ def _config_paths(
             origins.add(Path(text[5:]))
         if b"\n" in key_value:
             key, value = key_value.split(b"\n", 1)
-            if key.rstrip(b"\r").lower() == b"core.excludesfile":
+            normalized_key = key.rstrip(b"\r").lower()
+            if normalized_key == b"core.excludesfile":
                 excludes_text = value.rstrip(b"\r\n").decode(
                     "utf-8", errors="surrogateescape"
                 )
+            if normalized_key == b"include.path" or normalized_key.startswith(
+                b"includeif."
+            ):
+                has_include = True
+    if has_include:
+        return set(), set(), None, None, "git-config-includes-unsupported"
     outside: set[Path] = set()
     inside: set[Path] = set()
     for origin in origins:
         try:
+            if not origin.is_absolute():
+                origin = root / origin
+            else:
+                origin = Path(os.path.expanduser(os.fspath(origin)))
             if not origin.exists():
                 continue
             if not origin.is_file():
-                return set(), set(), None, "git-config-unavailable"
+                return set(), set(), None, None, "git-config-unavailable"
             if b"[include" in origin.read_bytes().lower():
-                return set(), set(), None, "git-config-includes-unsupported"
+                return set(), set(), None, None, "git-config-includes-unsupported"
             resolved = origin.resolve()
             if resolved.is_relative_to(root):
                 inside.add(resolved)
             else:
                 outside.add(resolved)
         except (OSError, ValueError):
-            return set(), set(), None, "git-config-unavailable"
-    return outside, inside, excludes_text, None
+            return set(), set(), None, None, "git-config-unavailable"
+    return outside, inside, excludes_text, None, None
 
 
 def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
@@ -220,11 +233,27 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
                     system_candidates.append(exec_dir.parents[2] / "etc" / "gitconfig")
 
     if git_available:
-        outside, inside, excludes_text, error = _config_paths(root)
+        outside, inside, excludes_text, _, error = _config_paths(root)
         if error is not None:
             return None, error
         external.update(outside)
         invalidate.update(inside)
+        default_ignore = Path(
+            os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        ) / "git" / "ignore"
+        default_ignore_candidates = {
+            default_ignore,
+            Path.home() / ".config" / "git" / "ignore",
+        }
+        for candidate in default_ignore_candidates:
+            try:
+                if os.fspath(candidate) in {os.devnull, "nul", "/dev/null"}:
+                    continue
+                if candidate.exists() and not candidate.is_file():
+                    return None, "git-config-unavailable"
+                external.add(candidate.resolve() if candidate.exists() else candidate)
+            except OSError:
+                return None, "git-config-unavailable"
         for candidate in (*global_candidates, *system_candidates):
             if os.fspath(candidate) in {os.devnull, "nul", "/dev/null"}:
                 continue
@@ -283,6 +312,7 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
         external_files=tuple(sorted(external, key=lambda path: path.as_posix())),
         git_directories=tuple(sorted(git_directories, key=lambda path: path.as_posix())),
         invalidate_paths=tuple(sorted(invalidate, key=lambda path: path.as_posix())),
+        is_git_repo=repo,
     )
     if guard.token() is None:
         return None, "git-config-unavailable"

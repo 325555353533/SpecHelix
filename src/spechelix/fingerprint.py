@@ -190,6 +190,7 @@ class SourceSnapshot:
     file_count: int
     git_context: GitContext
     file_digests: tuple[str, ...] = ()
+    file_ids: tuple[int, ...] = field(default=(), compare=False)
     collected_at: str = field(default="", compare=False)
     git_collected_at: str = field(default="", compare=False)
 
@@ -339,6 +340,24 @@ def _hash_file_for_snapshot(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _hash_file_for_snapshot_with_id(path: Path) -> tuple[str, int]:
+    """Hash one file and return its file id; symlinks are marked negative."""
+
+    digest = hashlib.sha256()
+    try:
+        if path.is_symlink():
+            digest.update(b"symlink\0")
+            digest.update(os.readlink(path).encode("utf-8", errors="surrogateescape"))
+            return digest.hexdigest(), -os.lstat(path).st_ino
+        with path.open("rb") as handle:
+            file_id = os.fstat(handle.fileno()).st_ino
+            for chunk in iter(lambda: handle.read(1024 * 128), b""):
+                digest.update(chunk)
+    except FileNotFoundError as exc:
+        raise SourceUnstableError(f"source file vanished during collection: {path}") from exc
+    return digest.hexdigest(), file_id
+
+
 def hash_source_tree(root: Path) -> tuple[str, int]:
     """Return ``(digest, file_count)`` for the current source tree."""
 
@@ -409,7 +428,13 @@ def _file_sha(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def collect_source(root: Path, *, strict_unstable: bool = False) -> SourceSnapshot:
+def collect_source(
+    root: Path,
+    *,
+    strict_unstable: bool = False,
+    with_file_ids: bool = False,
+    is_git_repo: bool | None = None,
+) -> SourceSnapshot:
     """Collect the source tree once: paths, code digest and Git audit context.
 
     ``strict_unstable=True`` is used by the shared read scope: a file that
@@ -422,15 +447,21 @@ def collect_source(root: Path, *, strict_unstable: bool = False) -> SourceSnapsh
     collected_at = datetime.now(UTC).isoformat()
     diagnostics = _FINGERPRINT_DIAGNOSTICS.get()
     enum_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
-    is_repo = _is_git_repo(root)
+    is_repo = _is_git_repo(root) if is_git_repo is None else bool(is_git_repo)
     paths = _list_source_files_with_git(root, is_repo)
     _add_timing(diagnostics, "enumerate", enum_started_ns)
 
     hash_started_ns = time.perf_counter_ns() if diagnostics is not None else 0
     hash_file = _hash_file_for_snapshot if strict_unstable else _hash_file_for_fingerprint
     file_digests: list[str] = []
+    file_ids: list[int] = []
     for rel in paths:
-        file_digests.append(hash_file(root / rel))
+        if with_file_ids:
+            file_digest, file_id = _hash_file_for_snapshot_with_id(root / rel)
+            file_digests.append(file_digest)
+            file_ids.append(file_id)
+        else:
+            file_digests.append(hash_file(root / rel))
     digest = source_digest_from_records(paths, file_digests)
     _add_timing(diagnostics, "content_hash", hash_started_ns)
 
@@ -444,6 +475,7 @@ def collect_source(root: Path, *, strict_unstable: bool = False) -> SourceSnapsh
         file_count=len(paths),
         git_context=git_context,
         file_digests=tuple(file_digests),
+        file_ids=tuple(file_ids),
         collected_at=collected_at,
         git_collected_at=datetime.now(UTC).isoformat(),
     )

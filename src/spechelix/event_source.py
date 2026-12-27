@@ -14,7 +14,8 @@ from __future__ import annotations
 import os
 import stat
 import struct
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -79,6 +80,16 @@ _CONTENT_REASONS = (
     | _USN_REASON_TRANSACTED_CHANGE
     | _USN_REASON_INTEGRITY_CHANGE
 )
+_WRITE_REASONS = (
+    _USN_REASON_DATA_OVERWRITE
+    | _USN_REASON_DATA_EXTEND
+    | _USN_REASON_DATA_TRUNCATION
+    | _USN_REASON_NAMED_DATA_OVERWRITE
+    | _USN_REASON_NAMED_DATA_EXTEND
+    | _USN_REASON_NAMED_DATA_TRUNCATION
+    | _USN_REASON_STREAM_CHANGE
+    | _USN_REASON_TRANSACTED_CHANGE
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +107,8 @@ class EventChanges:
     collection_uncertain: bool = False
     reason: str = ""
     through_generation: int | None = None
+    open_paths: tuple[str, ...] = ()
+    closed_paths: tuple[str, ...] = ()
 
 
 class EventSource(Protocol):
@@ -145,6 +158,7 @@ def build_identity_map(
     *,
     git_directories: tuple[Path, ...] = (),
     invalidate_paths: tuple[Path, ...] = (),
+    file_ids: Sequence[int] | None = None,
 ) -> tuple[EventIdentityMap | None, str | None]:
     """Map file ids to paths; None disables fast when the tree is not coverable."""
 
@@ -203,6 +217,10 @@ def build_identity_map(
             return None, "cross-volume-source"
         dir_ids[st.st_ino] = rel
         dir_id_by_rel[rel] = st.st_ino
+    dir_id_by_rel_str = {
+        ("." if rel == Path(".") else rel.as_posix()): file_id
+        for rel, file_id in dir_id_by_rel.items()
+    }
 
     invalidate_ids: set[int] = set()
     for rel in directories:
@@ -215,26 +233,42 @@ def build_identity_map(
 
     files: dict[int, list[str]] = {}
     parents: dict[int, set[int]] = {}
-    for rel_text in relative_files:
-        rel = Path(rel_text)
-        absolute = root / rel
-        try:
-            st = os.lstat(absolute)
-            if stat.S_ISLNK(st.st_mode):
-                invalidate_ids.add(st.st_ino)
+    if file_ids is not None and len(file_ids) != len(relative_files):
+        return None, "identity-map-unavailable"
+    if file_ids is not None:
+        for rel_text, known_id in zip(relative_files, file_ids, strict=True):
+            if known_id < 0:
+                invalidate_ids.add(-known_id)
                 continue
-        except OSError:
-            return None, "identity-map-unavailable"
-        if not stat.S_ISREG(st.st_mode):
-            return None, "identity-map-unavailable"
-        if st.st_dev != root_stat.st_dev:
-            return None, "cross-volume-source"
-        parent_rel = rel.parent if rel.parent != Path("") else root_rel
-        parent_id = dir_id_by_rel.get(parent_rel)
-        if parent_id is None:
-            return None, "identity-map-unavailable"
-        files.setdefault(st.st_ino, []).append(rel.as_posix())
-        parents.setdefault(st.st_ino, set()).add(parent_id)
+            if known_id == 0:
+                return None, "identity-map-unavailable"
+            parent_text = rel_text.rpartition("/")[0] or "."
+            parent_id = dir_id_by_rel_str.get(parent_text)
+            if parent_id is None:
+                return None, "identity-map-unavailable"
+            files.setdefault(known_id, []).append(rel_text)
+            parents.setdefault(known_id, set()).add(parent_id)
+    else:
+        for rel_text in relative_files:
+            rel = Path(rel_text)
+            parent_rel = rel.parent if rel.parent != Path("") else root_rel
+            absolute = root / rel
+            try:
+                st = os.lstat(absolute)
+                if stat.S_ISLNK(st.st_mode):
+                    invalidate_ids.add(st.st_ino)
+                    continue
+            except OSError:
+                return None, "identity-map-unavailable"
+            if not stat.S_ISREG(st.st_mode):
+                return None, "identity-map-unavailable"
+            if st.st_dev != root_stat.st_dev:
+                return None, "cross-volume-source"
+            parent_id = dir_id_by_rel.get(parent_rel)
+            if parent_id is None:
+                return None, "identity-map-unavailable"
+            files.setdefault(st.st_ino, []).append(rel.as_posix())
+            parents.setdefault(st.st_ino, set()).add(parent_id)
 
     for absolute in invalidate_paths:
         try:
@@ -338,6 +372,38 @@ def _has_local_volume(root: Path, kernel: _Kernel32 | None) -> bool:
     return int(kernel.kernel32.GetDriveTypeW(drive + "\\")) == _DRIVE_FIXED
 
 
+def find_active_writer(root: Path, relative_files: tuple[str, ...]) -> str | None:
+    """Return a fallback reason if any regular source file has a write handle.
+
+    Opening read-only with ``FILE_SHARE_READ`` (no write/delete share) fails
+    with a sharing violation while another handle has write or delete access.
+    This is used once to establish trust in a fresh mirror; subsequent writes
+    are tracked by USN close reasons.
+    """
+
+    if os.name != "nt":
+        return "watcher-unavailable"
+    import _winapi
+
+    for relative in relative_files:
+        try:
+            handle = _winapi.CreateFile(
+                os.fspath(root / relative),
+                0x00000001,  # FILE_READ_DATA
+                0x00000001,  # FILE_SHARE_READ only: deny writers/deleters
+                0,
+                _OPEN_EXISTING,
+                _FILE_FLAG_BACKUP_SEMANTICS,
+                0,
+            )
+        except OSError as exc:
+            if exc.winerror in {32, 33}:
+                return "active-writer"
+            return "source-open-failed"
+        _winapi.CloseHandle(handle)
+    return None
+
+
 class UsnJournalEventSource:
     """NTFS USN journal adapter with kernel-ordered generations.
 
@@ -349,6 +415,7 @@ class UsnJournalEventSource:
     """
 
     requires_git_guard = True
+    requires_writer_guard = True
     supports_generation_replay = True
 
     def __init__(self, root: Path | str) -> None:
@@ -372,6 +439,86 @@ class UsnJournalEventSource:
             self._kernel.kernel32.CloseHandle(self._handle)
         self._handle = None
         self._closed = True
+
+    def unclosed_source_paths(
+        self, identities: EventIdentityMap
+    ) -> tuple[tuple[str, ...] | None, str | None]:
+        """Return source paths whose last retained USN write lacks CLOSE.
+
+        Only the retained journal window is audited.  Files with no record in
+        that window are left to the regular first-write/close event handling;
+        the caller records this retention boundary explicitly.
+        """
+
+        query = self._query()
+        if query is None:
+            return None, self._reason
+        journal_id, first_usn, next_usn, _lowest = query
+        if next_usn <= first_usn:
+            return (), None
+        kernel = self._kernel
+        if kernel is None or self._handle is None:
+            return None, "watcher-unavailable"
+        buffer = kernel.ctypes.create_string_buffer(262144)
+        cursor = first_usn
+        last_reason: dict[int, int] = {}
+        target_ids = set(identities.files)
+        while cursor < next_usn:
+            data_in = kernel.ReadJournalData(
+                cursor,
+                0xFFFFFFFF,
+                0,
+                0,
+                0,
+                journal_id,
+                2,
+                2,
+            )
+            returned = kernel.wintypes.DWORD()
+            ok = kernel.kernel32.DeviceIoControl(
+                self._handle,
+                _FSCTL_READ_UNPRIVILEGED_USN_JOURNAL,
+                kernel.ctypes.byref(data_in),
+                kernel.ctypes.sizeof(data_in),
+                buffer,
+                len(buffer),
+                kernel.ctypes.byref(returned),
+                None,
+            )
+            if not ok or returned.value < 8:
+                return None, "usn-read-failed"
+            data = buffer.raw[: returned.value]
+            next_cursor = struct.unpack_from("<Q", data, 0)[0]
+            offset = 8
+            while offset + 60 <= len(data):
+                length, major, _minor = struct.unpack_from("<IHH", data, offset)
+                if length < 60 or offset + length > len(data):
+                    return None, "usn-record-malformed"
+                if major == 2:
+                    file_id = struct.unpack_from("<Q", data, offset + 8)[0]
+                    reason_offset = offset + 40
+                elif major == 3:
+                    file_id = struct.unpack_from("<Q", data, offset + 8)[0]
+                    reason_offset = offset + 56
+                else:
+                    return None, "usn-record-unsupported"
+                if file_id in target_ids:
+                    last_reason[file_id] = struct.unpack_from(
+                        "<I", data, reason_offset
+                    )[0]
+                offset += length
+            if next_cursor <= cursor:
+                return None, "usn-no-progress"
+            cursor = next_cursor
+        paths: set[str] = set()
+        for file_id, reason in last_reason.items():
+            if (reason & _WRITE_REASONS) and not (reason & _USN_REASON_CLOSE):
+                paths.update(identities.files[file_id])
+        return tuple(sorted(paths)), None
+
+    def __del__(self) -> None:
+        with suppress(Exception):
+            self.close()
 
     def _open(self) -> bool:
         if self._closed:
@@ -528,15 +675,19 @@ class UsnJournalEventSource:
         return records, None
 
     def _classify(
-        self, records: list[tuple[int, int, int, int]]
+        self,
+        records: list[tuple[int, int, int, int]],
+        identities: EventIdentityMap | None = None,
     ) -> EventChanges:
-        identities = self._identities
+        identities = identities if identities is not None else self._identities
         if identities is None:
             return EventChanges(
                 gap=True,
                 reason="identity-map-unavailable",
             )
         changed: set[str] = set()
+        opened: set[str] = set()
+        closed: set[str] = set()
         structural_reason: str | None = None
 
         def structural(reason: str) -> None:
@@ -545,25 +696,13 @@ class UsnJournalEventSource:
                 structural_reason = reason
 
         for file_id, parent_id, _usn, reason in records:
-            if file_id in identities.ignored_directory_ids or parent_id in identities.ignored_directory_ids:
-                continue
-            if parent_id in identities.directory_ids or file_id in identities.directory_ids:
-                is_git = (
-                    file_id in identities.git_directory_ids
-                    or parent_id in identities.git_directory_ids
-                )
-            else:
-                is_git = False
             meaningful = reason & ~_USN_REASON_CLOSE
-            if is_git:
-                if meaningful:
-                    structural("git-metadata-changed")
-                continue
             if file_id in identities.invalidate_file_ids:
                 if meaningful:
                     structural("git-ignore-changed")
                 continue
             if file_id in identities.files:
+                paths = identities.files[file_id]
                 if parent_id not in identities.parents.get(file_id, frozenset()):
                     structural("path-set-changed")
                     continue
@@ -572,7 +711,30 @@ class UsnJournalEventSource:
                     structural("path-set-changed")
                     continue
                 if reason & _CONTENT_REASONS:
-                    changed.update(identities.files[file_id])
+                    changed.update(paths)
+                    if reason & _WRITE_REASONS:
+                        if reason & _USN_REASON_CLOSE:
+                            closed.update(paths)
+                        else:
+                            opened.update(paths)
+                elif reason & _USN_REASON_CLOSE:
+                    closed.update(paths)
+                continue
+            if (
+                file_id in identities.ignored_directory_ids
+                or parent_id in identities.ignored_directory_ids
+            ):
+                continue
+            if parent_id in identities.directory_ids or file_id in identities.directory_ids:
+                is_git = (
+                    file_id in identities.git_directory_ids
+                    or parent_id in identities.git_directory_ids
+                )
+            else:
+                is_git = False
+            if is_git:
+                if meaningful:
+                    structural("git-metadata-changed")
                 continue
             if (
                 parent_id in identities.directory_ids
@@ -598,10 +760,26 @@ class UsnJournalEventSource:
                 paths=tuple(sorted(changed)),
                 collection_uncertain=True,
                 reason=structural_reason,
+                open_paths=tuple(sorted(opened)),
+                closed_paths=tuple(sorted(closed)),
             )
-        return EventChanges(paths=tuple(sorted(changed)))
+        return EventChanges(
+            paths=tuple(sorted(changed)),
+            open_paths=tuple(sorted(opened)),
+            closed_paths=tuple(sorted(closed)),
+        )
+
+    def changes_since_with_identities(
+        self, generation: int, identities: EventIdentityMap | None
+    ) -> EventChanges:
+        return self._changes_since(generation, identities)
 
     def changes_since(self, generation: int) -> EventChanges:
+        return self._changes_since(generation, self._identities)
+
+    def _changes_since(
+        self, generation: int, identities: EventIdentityMap | None
+    ) -> EventChanges:
         query = self._query()
         if query is None:
             return EventChanges(
@@ -635,13 +813,15 @@ class UsnJournalEventSource:
                 reason=error,
                 through_generation=next_usn,
             )
-        events = self._classify(records)
+        events = self._classify(records, identities)
         return EventChanges(
             paths=events.paths,
             gap=events.gap,
             collection_uncertain=events.collection_uncertain,
             reason=events.reason,
             through_generation=next_usn,
+            open_paths=events.open_paths,
+            closed_paths=events.closed_paths,
         )
 
 
@@ -653,4 +833,5 @@ __all__ = [
     "UsnJournalEventSource",
     "WatchPoint",
     "build_identity_map",
+    "find_active_writer",
 ]

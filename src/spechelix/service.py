@@ -170,6 +170,18 @@ class SpecHelix:
         self.ws = workspace
         self._fast_fingerprint_service: FingerprintService | None = None
 
+    def close(self) -> None:
+        service = self._fast_fingerprint_service
+        self._fast_fingerprint_service = None
+        if service is not None:
+            service.close()
+
+    def __enter__(self) -> SpecHelix:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
     @classmethod
     def load(cls, root: Path | str = ".") -> SpecHelix:
         return cls(Workspace.load(Path(root)))
