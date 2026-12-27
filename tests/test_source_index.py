@@ -78,7 +78,7 @@ def test_workspace_identity_distinguishes_roots_and_includes_git_root(tmp_path: 
     expected_git_root = wi._find_git_root(first.resolve())
     assert id_first.git_root == (str(expected_git_root) if expected_git_root else None)
 
-    (first / ".git").mkdir()
+    gf.init_git(first)
     with_git = wi.compute_workspace_identity(first)
     assert with_git.git_root == str(first.resolve())
     assert with_git.workspace_id != id_first.workspace_id
@@ -465,7 +465,7 @@ def test_two_process_epoch_conflict_then_reread_recovers(tmp_path: Path) -> None
         assert recovered.equal is True and recovered.epoch == 3
 
 
-def test_shadow_run_falls_back_with_reason_and_keeps_strict_result(tmp_path: Path) -> None:
+def test_shadow_run_rebuilds_corrupt_database_and_keeps_strict_result(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
     _write(root, "app.py", "x\n")
@@ -476,12 +476,16 @@ def test_shadow_run_falls_back_with_reason_and_keeps_strict_result(tmp_path: Pat
     with _index_for(root, cache) as index:
         index.shadow_sync(root)
     database.write_bytes(b"corrupt now")
+    old_bytes = database.read_bytes()
     result = run_shadow(root, cache_dir=cache)
-    assert result.outcome is None
-    assert result.equal is None
-    assert result.fallback_reason is not None
+    assert result.outcome is not None
+    assert result.equal is True
+    assert result.fallback_reason is None
     assert result.code_digest == collect_source(root).code_digest
     assert result.file_count == 1
+    assert database.read_bytes() == old_bytes
+    rebuilt = wi.index_database_path(identity, root=root, cache_dir=cache)
+    assert rebuilt is not None and rebuilt != database and rebuilt.is_file()
     assert si.strict_only_reason(root, cache_dir=root / "cache") == "cache-path-unavailable"
 
 
@@ -815,8 +819,9 @@ def test_shadow_fault_fallback_matches_strict_evaluation(svc) -> None:
     database = wi.index_database_path(identity, root=svc.root, cache_dir=_CACHE_PARENT)
     assert database is not None
     database.write_bytes(b"corrupt after sync")
-    fallback = run_shadow(svc.root, cache_dir=_CACHE_PARENT)
-    assert fallback.outcome is None and fallback.fallback_reason is not None
+    rebuilt = run_shadow(svc.root, cache_dir=_CACHE_PARENT)
+    assert rebuilt.outcome is not None and rebuilt.fallback_reason is None
+    assert rebuilt.code_digest == collect_source(svc.root).code_digest
     after = svc.check("index-fault-eval")[0]
     assert after.to_dict() == stale.to_dict()
     assert (svc.root / "app.py").read_text(encoding="utf-8") == "changed after proof\n"
@@ -1229,14 +1234,14 @@ def test_ignored_and_nested_gitignore_rules_still_affect_identity(tmp_path: Path
     nested = si._git_ignore_token(str(root), SimpleNamespace(root=sub, paths=("a.py",)))
     assert nested is not None
     nested_via_root_snapshot = si._git_ignore_token(
-        str(root), SimpleNamespace(root=root, paths=("a.py",))
+        str(root), SimpleNamespace(root=root, paths=("a.py", "sub/one.txt"))
     )
     assert nested_via_root_snapshot is not None
     _write(sub, ".gitignore", "*.bak\n")
     changed_nested = si._git_ignore_token(str(root), SimpleNamespace(root=sub, paths=("a.py",)))
     assert changed_nested is not None and changed_nested != nested
     changed_via_root_snapshot = si._git_ignore_token(
-        str(root), SimpleNamespace(root=root, paths=("a.py",))
+        str(root), SimpleNamespace(root=root, paths=("a.py", "sub/one.txt"))
     )
     assert changed_via_root_snapshot is not None
     assert changed_via_root_snapshot != nested_via_root_snapshot
@@ -1346,7 +1351,7 @@ def test_core_excludes_file_changes_ignore_identity(tmp_path: Path) -> None:
 def test_open_rejects_git_root_and_nonregular_database_paths(tmp_path: Path) -> None:
     outer = tmp_path / "outer"
     outer.mkdir()
-    (outer / ".git").mkdir()
+    gf.init_git(outer)
     root = outer / "workspace"
     root.mkdir()
     _write(root, "a.py", "a\n")
@@ -1380,9 +1385,16 @@ def test_state_bool_conversion_and_git_root_identity_mismatch(tmp_path: Path) ->
             index.read_consistent_batch(index.identity.workspace_id)
 
 
-def test_git_ignore_token_without_snapshot_handles_missing_files(tmp_path: Path) -> None:
+def test_git_ignore_token_without_snapshot_handles_missing_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = tmp_path / "repo"
     root.mkdir()
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "empty-home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "empty-home"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "no-global-config"))
     assert si._git_ignore_token(str(root)) is None
     assert si._path_from_db(b"a.py") == "a.py"
 
@@ -1440,3 +1452,299 @@ def test_publish_rejects_invalid_epoch_and_detects_ignored_state_write(
             with pytest.raises(IndexUnavailable, match="post-write-verification-failed"):
                 index.shadow_sync(root)
         index._publish_state = original_publish
+
+
+def test_core_worktree_boundary_blocks_cache_inside_actual_worktree(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    gf.init_git(repo)
+    (repo / "a.py").write_text("a\n", encoding="utf-8")
+    pkg = repo / "pkg"
+    pkg.mkdir()
+    (repo / ".git").rename(pkg / ".git")
+    subprocess.run(
+        ["git", "-C", str(pkg), "config", "core.worktree", "../.."],
+        check=True,
+        capture_output=True,
+    )
+    top = subprocess.check_output(
+        ["git", "-C", str(pkg), "rev-parse", "--show-toplevel"],
+        text=True,
+        encoding="utf-8",
+    ).strip()
+    assert Path(top).samefile(repo)
+    identity = wi.compute_workspace_identity(pkg)
+    assert identity.git_root is not None and Path(identity.git_root).samefile(repo)
+    cache = repo / "cache"
+    assert wi.safe_cache_dir(pkg, cache_dir=cache) is None
+    assert wi.index_database_path(identity, root=pkg, cache_dir=cache) is None
+    result = run_shadow(pkg, cache_dir=cache)
+    assert result.outcome is None and result.fallback_reason == "cache-path-unavailable"
+    assert not cache.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows unpaired surrogate filename")
+def test_ignored_surrogate_directory_does_not_escape_shadow(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    gf.init_git(root)
+    _write(root, "a.py", "A")
+    _write(root, ".gitignore", "tmp/\n")
+    first = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert first.outcome is not None and first.equal is True and first.outcome.epoch == 1
+    try:
+        bad = root / "tmp" / "bad_\ud800"
+        bad.mkdir(parents=True)
+        (bad / ".gitignore").write_text("*.py\n", encoding="utf-8")
+    except (OSError, UnicodeError):
+        pytest.skip("host cannot create unpaired surrogate filename")
+    second = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert second.outcome is not None and second.equal is True and second.outcome.epoch == 1
+    (bad / ".gitignore").write_text("*.txt\n", encoding="utf-8")
+    third = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert third.outcome is not None and third.equal is True and third.outcome.epoch == 1
+    assert collect_source(root).file_count == 2
+
+
+def test_cache_path_with_nul_returns_fallback_without_raising(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    bad = Path(str(tmp_path / "external") + "\x00y")
+    assert wi.safe_cache_dir(root, cache_dir=bad) is None
+    result = run_shadow(root, cache_dir=bad)
+    assert result.outcome is None and result.fallback_reason == "cache-path-unavailable"
+    assert result.code_digest == collect_source(root).code_digest
+    with pytest.raises(IndexUnavailable, match="unsafe-index-path"):
+        SourceIndex.open(wi.compute_workspace_identity(root), bad / "x.sqlite3")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS junction test")
+def test_junction_in_ignored_directory_is_not_scanned(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    gf.init_git(root)
+    _write(root, "a.py", "a\n")
+    _write(root, ".gitignore", "build/\n")
+    (root / "build").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    junction = root / "build" / "vendor"
+    created = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-Command",
+            f"New-Item -ItemType Junction -Path '{junction}' -Target '{outside}' | Out-Null",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if created.returncode != 0:
+        pytest.skip("cannot create a junction on this host")
+    first = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert first.outcome is not None and first.equal is True and first.outcome.epoch == 1
+    rule = outside / ".gitignore"
+    rule.write_text("*.txt\n", encoding="utf-8")
+    second = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert second.outcome is not None and second.equal is True
+    assert second.outcome is not None
+    assert second.outcome.epoch == first.outcome.epoch and second.outcome.state_written is False
+    rule.write_text("*.py\n", encoding="utf-8")
+    third = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert third.outcome is not None and third.equal is True
+    assert third.outcome.epoch == first.outcome.epoch
+    assert collect_source(root).paths == (".gitignore", "a.py")
+
+
+def test_interrupted_old_initialization_rebuilds_as_usable_index(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    gf.init_git(root)
+    _write(root, "a.py", "a\n")
+    identity = wi.compute_workspace_identity(root)
+    database = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert database is not None
+    database.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database)
+    connection.executescript(si._SCHEMA_SQL)
+    connection.commit()
+    connection.close()
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is not None and result.equal is True
+    assert result.fallback_reason is None
+    assert result.code_digest == collect_source(root).code_digest
+    current = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert current is not None and current != database and current.is_file()
+    again = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert again.outcome is not None and again.equal is True
+    assert again.outcome.epoch == result.outcome.epoch
+
+
+def test_default_global_git_ignore_sources_affect_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "a.py").write_text("a", encoding="utf-8")
+    home = tmp_path / "home"
+    (home / "xdg" / "git").mkdir(parents=True)
+    (home / ".config" / "git").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "empty-global"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    snapshot = SimpleNamespace(root=root, paths=("a.py",))
+    xdg_rule = home / "xdg" / "git" / "ignore"
+    xdg_rule.write_text("*.txt\n", encoding="utf-8")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "xdg"))
+    first = si._git_ignore_token(str(root), snapshot)
+    xdg_rule.write_text("*.py\n", encoding="utf-8")
+    second = si._git_ignore_token(str(root), snapshot)
+    assert first is not None and second is not None and first != second
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    home_rule = home / ".config" / "git" / "ignore"
+    home_rule.write_text("*.txt\n", encoding="utf-8")
+    third = si._git_ignore_token(str(root), snapshot)
+    home_rule.write_text("*.py\n", encoding="utf-8")
+    fourth = si._git_ignore_token(str(root), snapshot)
+    assert third is not None and fourth is not None and third != fourth
+
+
+def test_pointer_path_and_invalid_pointer_fall_back_to_default(tmp_path: Path) -> None:
+    assert wi.index_current_pointer_path(Path("abc.db")) == Path("abc.db.current")
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    identity = wi.compute_workspace_identity(root)
+    database = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert database is not None
+    pointer = wi.index_current_pointer_path(database)
+    pointer.write_text("missing.sqlite3", encoding="utf-8")
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) == database
+    pointer.write_text("bad\x00.sqlite3", encoding="utf-8")
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) == database
+
+
+def test_index_database_path_rejects_namespaced_or_unresolvable_identity(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    identity = wi.compute_workspace_identity(root)
+    assert identity.canonical_root
+    namespaced_root = replace(identity, canonical_root="\\\\?\\" + identity.canonical_root)
+    assert wi.index_database_path(namespaced_root, root=root, cache_dir=_CACHE_PARENT) is None
+    namespaced_git = replace(identity, git_root="\\\\?\\" + (identity.git_root or "x"))
+    assert wi.index_database_path(namespaced_git, root=root, cache_dir=_CACHE_PARENT) is None
+    bad_git = replace(identity, git_root="\x00bad")
+    assert wi.index_database_path(bad_git, root=root, cache_dir=_CACHE_PARENT) is None
+
+
+def test_git_common_dir_without_commondir_and_path_from_db_text(tmp_path: Path) -> None:
+    git_dir = tmp_path / "plain-git"
+    git_dir.mkdir()
+    assert si._git_common_dir(git_dir) == git_dir
+    assert si._path_from_db("a.py") == "a.py"
+
+
+@pytest.mark.parametrize("assignment", ["rebuild_required = 2", "watcher_generation = 'bad'"])
+def test_more_malformed_state_values_fall_back(
+    tmp_path: Path, assignment: str
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        index.connection.execute(f"UPDATE workspace_state SET {assignment}")
+        index.connection.commit()
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is None and result.fallback_reason == "invalid-index-state"
+
+
+def test_rebuild_helpers_cleanup_and_pointer_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with pytest.raises(IndexUnavailable, match="cache-path-unavailable"):
+        si.rebuild_source_index(root, cache_dir=root / "cache")
+    candidate = tmp_path / "rebuild.sqlite3"
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(candidate) + suffix).write_bytes(b"x")
+    si._remove_rebuild_files(candidate)
+    assert not candidate.exists() and not Path(str(candidate) + "-wal").exists()
+
+    default = tmp_path / "index.sqlite3"
+    built = tmp_path / "index.rebuild.sqlite3"
+    built.write_bytes(b"x")
+
+    def fail_replace(source, target):
+        raise OSError("replace failed")
+
+    with monkeypatch.context() as m:
+        m.setattr(si.os, "replace", fail_replace)
+        with pytest.raises(IndexUnavailable, match="rebuild-publish-failed"):
+            si._publish_rebuild_pointer(default, built)
+    pointer = wi.index_current_pointer_path(default)
+    assert not pointer.exists()
+    assert not list(default.parent.glob("*.tmp"))
+
+
+def test_state_construction_unicode_error_becomes_invalid_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+
+        def broken_state(*args, **kwargs):
+            raise UnicodeError("invalid state label")
+
+        with monkeypatch.context() as m:
+            m.setattr(si, "_state_for_epoch", broken_state)
+            with pytest.raises(IndexUnavailable, match="invalid-index-state"):
+                index.shadow_sync(root)
+
+
+def test_failed_initialization_rolls_back_schema_and_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with monkeypatch.context() as m:
+        m.setattr(si, "_SCHEMA_SQL", "CREATE TABLE rollback_probe (x); NOT SQL;")
+        with pytest.raises(IndexUnavailable):
+            _index_for(root, _CACHE_PARENT)
+    assert run_shadow(root, cache_dir=_CACHE_PARENT).outcome is not None
+    identity = wi.compute_workspace_identity(root)
+    database = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert database is not None
+    connection = sqlite3.connect(database)
+    assert connection.execute(
+        "SELECT name FROM sqlite_master WHERE name = 'rollback_probe'"
+    ).fetchone() is None
+    connection.close()
+
+
+def test_sqlite_connect_error_becomes_database_open_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    identity = wi.compute_workspace_identity(root)
+    database = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert database is not None
+
+    def fail_connect(*args, **kwargs):
+        raise sqlite3.OperationalError("cannot open")
+
+    with monkeypatch.context() as m:
+        m.setattr(si.sqlite3, "connect", fail_connect)
+        with pytest.raises(IndexUnavailable, match="database-open-failed"):
+            _index_for(root, _CACHE_PARENT)

@@ -14,6 +14,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .fingerprint import _run_git
+
 CACHE_ENV = "SPECHELIX_CACHE_DIR"
 CACHE_DIRNAME = "spechelix"
 INDEX_DIRNAME = "source-index"
@@ -38,6 +40,14 @@ def _is_windows_namespaced(path: Path | str) -> bool:
 
 
 def _find_git_root(canonical: Path) -> Path | None:
+    result = _run_git(canonical, ["rev-parse", "--show-toplevel"])
+    if result is not None and result.returncode == 0 and result.stdout:
+        text = result.stdout.rstrip(b"\r\n").decode("utf-8", errors="surrogateescape")
+        if text:
+            try:
+                return Path(text).resolve()
+            except (OSError, ValueError):
+                pass
     for candidate in (canonical, *canonical.parents):
         if (candidate / ".git").exists():
             return candidate
@@ -104,6 +114,12 @@ def _is_within(path: Path, ancestor: Path) -> bool:
         return False
 
 
+def index_current_pointer_path(database: Path) -> Path:
+    if database.name.endswith(".sqlite3"):
+        return database.with_name(database.name[: -len(".sqlite3")] + ".current")
+    return database.with_name(database.name + ".current")
+
+
 def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> Path | None:
     """Return a cache directory guaranteed to be outside the source tree.
 
@@ -121,7 +137,7 @@ def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> 
     try:
         resolved = chosen.resolve()
         root_resolved = Path(root).resolve()
-    except OSError:
+    except (OSError, ValueError):
         return None
     if _is_within(resolved, root_resolved):
         return None
@@ -154,15 +170,36 @@ def index_database_path(
     try:
         resolved_database = database.resolve()
         root_resolved = Path(root).resolve()
-    except OSError:
+    except (OSError, ValueError):
         return None
     if _is_within(resolved_database, root_resolved):
         return None
     if identity.git_root is not None:
         try:
             git_resolved = Path(identity.git_root).resolve()
-        except OSError:
+        except (OSError, ValueError):
             return None
         if _is_within(resolved_database, git_resolved):
             return None
+    pointer = index_current_pointer_path(database)
+    try:
+        pointer_name = pointer.read_bytes()[:4096].decode("utf-8").strip()
+    except (OSError, UnicodeError):
+        pointer_name = ""
+    if pointer_name and Path(pointer_name).name == pointer_name:
+        candidate = database.with_name(pointer_name)
+        try:
+            candidate_resolved = candidate.resolve()
+        except (OSError, ValueError):
+            candidate = database
+        else:
+            if not candidate_resolved.is_file():
+                candidate = database
+            elif _is_within(candidate_resolved, root_resolved) or (
+                identity.git_root is not None
+                and _is_within(candidate_resolved, git_resolved)
+            ):
+                return None
+            else:
+                database = candidate
     return database

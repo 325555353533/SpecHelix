@@ -12,8 +12,9 @@ import hashlib
 import os
 import sqlite3
 import stat as stat_module
+import uuid
 from collections.abc import Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,10 +32,12 @@ from .fingerprint import (
 )
 from .workspace_identity import (
     INDEX_DATABASE_VERSION,
+    INDEX_DIRNAME,
     WorkspaceIdentity,
     _is_windows_namespaced,
     _is_within,
     compute_workspace_identity,
+    index_current_pointer_path,
     index_database_path,
     safe_cache_dir,
 )
@@ -298,6 +301,23 @@ def _validate_schema(connection: sqlite3.Connection) -> None:
             )
 
 
+def _initialize_schema(connection: sqlite3.Connection) -> None:
+    """Create both tables and set user_version in one durable transaction."""
+
+    connection.execute("PRAGMA journal_mode = WAL")
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        for statement in _SCHEMA_SQL.split(";"):
+            if statement.strip():
+                connection.execute(statement)
+        connection.execute(f"PRAGMA user_version = {INDEX_SCHEMA_VERSION}")
+        connection.execute("COMMIT")
+    except BaseException:
+        with suppress(sqlite3.Error):
+            connection.execute("ROLLBACK")
+        raise
+
+
 def _path_value(relative_path: str) -> bytes:
     """Round-trip surrogate-escaped paths losslessly as one canonical BLOB key."""
 
@@ -492,38 +512,55 @@ def _git_ignore_token(
             label = str(candidate)
         candidates.setdefault(str(candidate), (candidate, label))
 
-    # Always probe the effective .gitignore even when that file is itself
-    # ignored by Git (and therefore absent from ``snapshot.paths``).
-    directories: list[Path] = []
+    # Probe rule files only in directories that Git actually visits: the
+    # snapshot's ancestor directories.  Never walk ignored directories or
+    # follow junctions merely to look for .gitignore files.
+    directories: set[Path] = {root}
     directory = snapshot_root
     while directory != root and directory.parent != directory:
         try:
             directory.relative_to(root)
         except ValueError:
             break
-        directories.append(directory)
+        directories.add(directory)
         directory = directory.parent
-    directories.append(root)
-    for item in reversed(directories):
-        add(item / ".gitignore")
-    # Walk independently of snapshot.paths: an ignored .gitignore is still
-    # effective and therefore must contribute to the identity token.
-    for directory_name, directory_names, file_names in os.walk(
-        snapshot_root, topdown=True, followlinks=False
-    ):
-        directory_names[:] = [name for name in directory_names if name not in {".git", ".spechelix"}]
-        if ".gitignore" in file_names:
-            add(Path(directory_name) / ".gitignore")
+    if snapshot is not None:
+        for relative_path in snapshot.paths:
+            parent = (snapshot_root / relative_path).parent
+            while parent != snapshot_root.parent and parent.parent != parent:
+                directories.add(parent)
+                parent = parent.parent
+    for item in sorted(directories, key=lambda path: (len(path.parts), str(path))):
+        try:
+            entries = list(os.scandir(item))
+        except (OSError, ValueError):
+            continue
+        for entry in entries:
+            name = entry.name
+            match = name.lower() == ".gitignore" if os.name == "nt" else name == ".gitignore"
+            if match:
+                add(Path(entry.path))
     if common_dir is not None:
         add(common_dir / "info" / "exclude")
-    excludes = _run_git(root, ["config", "--path", "--get", "core.excludesFile"])
+    excludes = _run_git(root, ["config", "-z", "--path", "--get", "core.excludesFile"])
+    excludes_path: Path | None = None
     if excludes is not None and excludes.returncode == 0:
-        text = excludes.stdout.decode("utf-8", errors="surrogateescape").strip()
+        raw = excludes.stdout[:-1] if excludes.stdout.endswith(b"\0") else excludes.stdout
+        text = raw.decode("utf-8", errors="surrogateescape")
         if text:
             excludes_path = Path(text)
             if not excludes_path.is_absolute():
                 excludes_path = root / excludes_path
-            add(excludes_path)
+    if excludes_path is None:
+        xdg = os.environ.get("XDG_CONFIG_HOME")
+        if xdg:
+            excludes_path = Path(xdg) / "git" / "ignore"
+        else:
+            home = os.environ.get("HOME") or os.environ.get("USERPROFILE")
+            if home:
+                excludes_path = Path(home) / ".config" / "git" / "ignore"
+    if excludes_path is not None:
+        add(excludes_path)
     for candidate, label in candidates.values():
         try:
             data = candidate.read_bytes()
@@ -531,7 +568,7 @@ def _git_ignore_token(
             continue
         seen = True
         digest.update(b"\0ignore\0")
-        digest.update(label.encode("utf-8", errors="surrogateescape"))
+        digest.update(os.fsencode(label))
         digest.update(b"\0")
         digest.update(data)
     return digest.hexdigest() if seen else None
@@ -549,7 +586,7 @@ def _validated_database_path(identity: WorkspaceIdentity, path: Path) -> Path:
     try:
         resolved = path.resolve()
         root = Path(identity.canonical_root).resolve()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
     if _is_windows_namespaced(resolved):
         raise IndexUnavailable("unsafe-index-path", "resolved namespace path is not allowed")
@@ -558,7 +595,7 @@ def _validated_database_path(identity: WorkspaceIdentity, path: Path) -> Path:
     if identity.git_root is not None:
         try:
             git_root = Path(identity.git_root).resolve()
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
         if _is_within(resolved, git_root):
             raise IndexUnavailable("unsafe-index-path", "database path is inside the Git root")
@@ -705,9 +742,7 @@ class SourceIndex:
                     raise IndexUnavailable(
                         "index-schema-version", "existing tables but pragma user_version is 0"
                     )
-                connection.execute("PRAGMA journal_mode = WAL")
-                connection.executescript(_SCHEMA_SQL)
-                connection.execute(f"PRAGMA user_version = {INDEX_SCHEMA_VERSION}")
+                _initialize_schema(connection)
             else:
                 _validate_schema(connection)
                 mode_row = connection.execute("PRAGMA journal_mode").fetchone()
@@ -977,17 +1012,21 @@ class SourceIndex:
         collection_changed = base.state is None or bool(inserted or deletes)
         if collection_changed:
             _next_generation(previous, "collection_generation", changed=True)
-        candidate_state = _state_for_epoch(self.identity, snapshot, base.state, epoch=base.epoch)
-        state_changed = base.state is not None and any(
-            candidate_state.get(column) != base.state.get(column)
-            for column in STATE_COLUMNS
-            if column not in {"epoch", "collection_generation"}
-        )
-        state = _state_for_epoch(self.identity, snapshot, base.state, epoch=base.epoch + 1)
-        if collection_changed:
-            state["collection_generation"] = _next_generation(
-                previous, "collection_generation", changed=True
+        try:
+            state = _state_for_epoch(
+                self.identity, snapshot, base.state, epoch=base.epoch + 1
             )
+            if collection_changed:
+                state["collection_generation"] = _next_generation(
+                    previous, "collection_generation", changed=True
+                )
+            state_changed = base.state is not None and any(
+                state.get(column) != base.state.get(column)
+                for column in STATE_COLUMNS
+                if column not in {"epoch", "collection_generation"}
+            )
+        except (UnicodeError, ValueError, OverflowError) as exc:
+            raise IndexUnavailable("invalid-index-state", str(exc)) from exc
         write_transactions = 0
         epoch = base.epoch
         state_written = False
@@ -1057,6 +1096,81 @@ def _count_selects(trace: Sequence[str]) -> int:
     return sum(1 for statement in trace if statement.lstrip().upper().startswith("SELECT "))
 
 
+def _is_rebuildable_unavailable(exc: IndexUnavailable) -> bool:
+    if exc.reason in {"database-open-failed", "index-schema-version", "index-schema-mismatch"}:
+        return True
+    if exc.reason == "database-error":
+        detail = exc.detail.lower()
+        return any(
+            marker in detail
+            for marker in ("malformed", "not a database", "corrupt", "integrity")
+        )
+    return False
+
+
+def _remove_rebuild_files(path: Path) -> None:
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        candidate = Path(str(path) + suffix)
+        with suppress(OSError):
+            candidate.unlink(missing_ok=True)
+
+
+def _publish_rebuild_pointer(default: Path, candidate: Path) -> None:
+    pointer = index_current_pointer_path(default)
+    temporary = pointer.with_name(
+        pointer.name + f".{os.getpid()}.{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        with temporary.open("wb") as stream:
+            stream.write(candidate.name.encode("utf-8"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, pointer)
+    except OSError as exc:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise IndexUnavailable("rebuild-publish-failed", str(exc)) from exc
+
+
+def rebuild_source_index(
+    root: Path | str,
+    *,
+    cache_dir: Path | str | None = None,
+    busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
+) -> ShadowOutcome:
+    """Build a fresh checked index in a new file, then switch the pointer.
+
+    Existing database/WAL/SHM files remain untouched for readers that still
+    hold them.  The pointer is replaced atomically after full population.
+    """
+
+    root_path = Path(root)
+    identity = compute_workspace_identity(root_path)
+    base = safe_cache_dir(root_path, cache_dir=cache_dir)
+    if base is None or index_database_path(identity, root=root_path, cache_dir=cache_dir) is None:
+        raise IndexUnavailable("cache-path-unavailable")
+    default = base / INDEX_DIRNAME / f"{identity.workspace_id}.v{INDEX_SCHEMA_VERSION}.sqlite3"
+    candidate = default.with_name(
+        default.name[:-len(".sqlite3")] + f".rebuild-{uuid.uuid4().hex}.sqlite3"
+    )
+    try:
+        with SourceIndex.open(identity, candidate, busy_timeout_ms=busy_timeout_ms) as index:
+            outcome = index.shadow_sync(root_path)
+            batch = index.read_consistent_batch(identity.workspace_id)
+            if (
+                outcome.equal is not True
+                or batch.epoch != outcome.epoch
+                or len(batch.entries) != outcome.file_count
+                or code_digest_from_entries(batch.entries) != outcome.code_digest
+            ):
+                raise IndexUnavailable("rebuild-verification-failed")
+    except BaseException:
+        _remove_rebuild_files(candidate)
+        raise
+    _publish_rebuild_pointer(default, candidate)
+    return outcome
+
+
 def open_source_index(
     root: Path | str,
     *,
@@ -1098,9 +1212,37 @@ def run_shadow(
 
     root_path = Path(root)
     try:
-        with open_source_index(
+        index = open_source_index(
             root_path, cache_dir=cache_dir, busy_timeout_ms=busy_timeout_ms
-        ) as index:
+        )
+    except IndexUnavailable as exc:
+        if _is_rebuildable_unavailable(exc):
+            try:
+                outcome = rebuild_source_index(
+                    root_path, cache_dir=cache_dir, busy_timeout_ms=busy_timeout_ms
+                )
+            except IndexUnavailable as rebuild_exc:
+                reason = rebuild_exc.reason
+            else:
+                return ShadowRun(
+                    code_digest=outcome.code_digest,
+                    file_count=outcome.file_count,
+                    equal=outcome.equal,
+                    outcome=outcome,
+                    fallback_reason=None,
+                )
+        else:
+            reason = exc.reason
+        snapshot = collect_source(root_path)
+        return ShadowRun(
+            code_digest=snapshot.code_digest,
+            file_count=snapshot.file_count,
+            equal=None,
+            outcome=None,
+            fallback_reason=reason,
+        )
+    try:
+        with index:
             outcome = index.shadow_sync(root_path)
     except IndexConflict:
         snapshot = collect_source(root_path)
@@ -1112,13 +1254,30 @@ def run_shadow(
             fallback_reason="epoch-conflict",
         )
     except IndexUnavailable as exc:
+        if _is_rebuildable_unavailable(exc):
+            try:
+                outcome = rebuild_source_index(
+                    root_path, cache_dir=cache_dir, busy_timeout_ms=busy_timeout_ms
+                )
+            except IndexUnavailable as rebuild_exc:
+                reason = rebuild_exc.reason
+            else:
+                return ShadowRun(
+                    code_digest=outcome.code_digest,
+                    file_count=outcome.file_count,
+                    equal=outcome.equal,
+                    outcome=outcome,
+                    fallback_reason=None,
+                )
+        else:
+            reason = exc.reason
         snapshot = collect_source(root_path)
         return ShadowRun(
             code_digest=snapshot.code_digest,
             file_count=snapshot.file_count,
             equal=None,
             outcome=None,
-            fallback_reason=exc.reason,
+            fallback_reason=reason,
         )
     return ShadowRun(
         code_digest=outcome.code_digest,
