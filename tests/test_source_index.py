@@ -8,8 +8,10 @@ import sqlite3
 import stat as stat_module
 import subprocess
 import sys
+import tempfile
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import golden_fixtures as gf
 import pytest
@@ -28,17 +30,20 @@ from spechelix.source_index import (
     run_shadow,
 )
 
-_CACHE_PARENT = (
-    Path(__file__).resolve().parents[1].parent / "spechelix-runs" / "tmp" / "pr04-index-tests"
-)
+_CACHE_PARENT: Path
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture(scope="session", autouse=True)
 def _fresh_outside_cache():
-    shutil.rmtree(_CACHE_PARENT, ignore_errors=True)
-    _CACHE_PARENT.mkdir(parents=True, exist_ok=True)
-    yield _CACHE_PARENT
-    shutil.rmtree(_CACHE_PARENT, ignore_errors=True)
+    global _CACHE_PARENT
+    repo_root = Path(__file__).resolve().parents[1]
+    temp_parent = Path(tempfile.gettempdir()).resolve()
+    if temp_parent == repo_root or repo_root in temp_parent.parents:
+        temp_parent = temp_parent.parent
+    owned = Path(tempfile.mkdtemp(prefix="pr04-index-tests-", dir=temp_parent))
+    _CACHE_PARENT = owned
+    yield owned
+    shutil.rmtree(owned, ignore_errors=True)
 
 
 def _index_for(root: Path, cache: Path) -> SourceIndex:
@@ -632,7 +637,7 @@ def test_wrong_schema_and_text_path_storage_become_index_unavailable(tmp_path: P
     connection = sqlite3.connect(database)
     connection.execute("CREATE TABLE workspace_state (workspace_id TEXT)")
     connection.execute("CREATE TABLE source_entries (workspace_id TEXT)")
-    connection.execute("PRAGMA user_version = 1")
+    connection.execute(f"PRAGMA user_version = {si.INDEX_SCHEMA_VERSION}")
     connection.commit()
     connection.close()
     with pytest.raises(IndexUnavailable) as exc:
@@ -874,3 +879,277 @@ def test_publish_rejects_mismatched_state_identity(tmp_path: Path) -> None:
                 deletes=(),
                 state=wrong_root,
             )
+
+
+def test_hardlinked_cache_database_cannot_modify_source(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    source = root / "empty.py"
+    source.write_bytes(b"")
+    identity = wi.compute_workspace_identity(root)
+    database = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert database is not None
+    database.parent.mkdir(parents=True, exist_ok=True)
+    os.link(source, database)
+    before_bytes = source.read_bytes()
+    before_digest = collect_source(root).code_digest
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is None and result.fallback_reason == "unsafe-index-path"
+    assert source.read_bytes() == before_bytes
+    assert collect_source(root).code_digest == before_digest
+    assert source.stat().st_size == 0
+
+    with pytest.raises(IndexUnavailable, match="source root"):
+        SourceIndex.open(identity, root / "inside.sqlite3")
+
+
+def test_schema_without_state_primary_key_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    identity = wi.compute_workspace_identity(root)
+    database = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert database is not None
+    database.parent.mkdir(parents=True, exist_ok=True)
+    bad_schema = si._SCHEMA_SQL.replace(
+        "workspace_id TEXT PRIMARY KEY NOT NULL", "workspace_id TEXT NOT NULL"
+    )
+    assert bad_schema != si._SCHEMA_SQL
+    connection = sqlite3.connect(database)
+    connection.executescript(bad_schema)
+    connection.execute(f"PRAGMA user_version = {si.INDEX_SCHEMA_VERSION}")
+    connection.commit()
+    connection.close()
+    with pytest.raises(IndexUnavailable) as exc:
+        _index_for(root, _CACHE_PARENT)
+    assert exc.value.reason == "index-schema-mismatch"
+
+
+def test_corrupt_state_identity_is_rejected_on_read(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        index.connection.execute("UPDATE workspace_state SET canonical_root = 'OTHER'")
+        index.connection.commit()
+        with pytest.raises(IndexUnavailable, match="identity mismatch"):
+            index.read_consistent_batch(index.identity.workspace_id)
+
+
+def test_publish_requires_complete_state_identity_fields(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        batch = index.read_consistent_batch(index.identity.workspace_id)
+        assert batch.state is not None
+        missing_workspace = dict(batch.state)
+        missing_workspace.pop("workspace_id")
+        with pytest.raises(ValueError, match="workspace_id"):
+            index.publish_shadow(
+                index.identity.workspace_id,
+                expected_epoch=batch.epoch,
+                upserts=(),
+                deletes=(),
+                state=missing_workspace,
+            )
+        wrong_filesystem = dict(batch.state)
+        wrong_filesystem["filesystem_identity"] = "other"
+        with pytest.raises(ValueError, match="filesystem_identity"):
+            index.publish_shadow(
+                index.identity.workspace_id,
+                expected_epoch=batch.epoch,
+                upserts=(),
+                deletes=(),
+                state=wrong_filesystem,
+            )
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "collection_generation = 'bad'",
+        "git_generation = 'bad'",
+        "git_generation = -2",
+        "epoch = 9223372036854775807",
+        "epoch = 9223372036854775806",
+        "collection_generation = 1e999",
+        "git_generation = 1e999",
+        "watcher_continuous = 'bad'",
+    ],
+)
+def test_malformed_counters_fall_back_instead_of_escaping(
+    tmp_path: Path, assignment: str
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        index.connection.execute(f"UPDATE workspace_state SET {assignment}")
+        index.connection.commit()
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is None and result.fallback_reason == "invalid-index-state"
+    assert result.code_digest == collect_source(root).code_digest
+
+
+def test_persisted_row_verification_is_independent_of_select_order(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    _write(root, "b.py", "b\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        index.connection.execute("PRAGMA reverse_unordered_selects = ON")
+        _write(root, "0.py", "0\n")
+        outcome = index.shadow_sync(root)
+        assert outcome.equal is True and outcome.rows_inserted == 1
+
+
+def test_linked_worktree_ignore_identity_uses_commondir_and_all_gitignores(
+    tmp_path: Path,
+) -> None:
+    main = tmp_path / "main"
+    main.mkdir()
+    common_dir = main / ".git"
+    common_dir.mkdir()
+    git_dir = common_dir / "worktrees" / "wt"
+    git_dir.mkdir(parents=True)
+    (git_dir / "commondir").write_text("../..\n", encoding="utf-8")
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    (worktree / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    assert si._git_dir(str(worktree)) == git_dir.resolve()
+    assert si._git_common_dir(git_dir) == common_dir.resolve()
+    (common_dir / "info").mkdir()
+    exclude = common_dir / "info" / "exclude"
+    exclude.write_text("*.tmp\n", encoding="utf-8")
+    _write(worktree, ".gitignore", "build/\n")
+    _write(worktree, "sub/.gitignore", "*.log\n")
+    snapshot = SimpleNamespace(paths=[".gitignore", "sub/.gitignore"])
+    first = si._git_ignore_token(str(worktree), snapshot)
+    assert first is not None
+    (worktree / "sub" / ".gitignore").write_text("*.bak\n", encoding="utf-8")
+    second = si._git_ignore_token(str(worktree), snapshot)
+    assert second is not None and second != first
+    exclude.write_text("*.log\n", encoding="utf-8")
+    third = si._git_ignore_token(str(worktree), snapshot)
+    assert third is not None and third != second
+
+    (worktree / ".git").write_bytes(b"\xff")
+    assert si._git_dir(str(worktree)) is None
+
+
+def test_versioned_cache_namespace_ignores_old_text_cache(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    identity = wi.compute_workspace_identity(root)
+    current = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert current is not None and current.name.endswith(f".v{si.INDEX_SCHEMA_VERSION}.sqlite3")
+    legacy = current.with_name(current.name.replace(f".v{si.INDEX_SCHEMA_VERSION}.sqlite3", ".sqlite3"))
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_bytes(b"legacy text-path cache")
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is not None and result.equal is True
+
+
+def test_open_rejects_git_root_and_nonregular_database_paths(tmp_path: Path) -> None:
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    (outer / ".git").mkdir()
+    root = outer / "workspace"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    identity = wi.compute_workspace_identity(root)
+    assert identity.git_root == str(outer)
+    with pytest.raises(IndexUnavailable, match="Git root"):
+        SourceIndex.open(identity, outer / "outside-source.sqlite3")
+    not_a_file = _CACHE_PARENT / "directory-as-database.sqlite3"
+    not_a_file.mkdir(parents=True)
+    with pytest.raises(IndexUnavailable, match="not a regular file"):
+        SourceIndex.open(identity, not_a_file)
+
+
+def test_state_bool_conversion_and_git_root_identity_mismatch(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        index.connection.execute(
+            "UPDATE workspace_state SET watcher_continuous = 1, watcher_overflowed = 0"
+        )
+        index.connection.commit()
+        batch = index.read_consistent_batch(index.identity.workspace_id)
+        assert batch.state is not None
+        assert batch.state["watcher_continuous"] is True
+        assert batch.state["watcher_overflowed"] is False
+        index.connection.execute("UPDATE workspace_state SET git_root = 'OTHER'")
+        index.connection.commit()
+        with pytest.raises(IndexUnavailable, match="identity mismatch"):
+            index.read_consistent_batch(index.identity.workspace_id)
+
+
+def test_git_ignore_token_without_snapshot_handles_missing_files(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    assert si._git_ignore_token(str(root)) is None
+    assert si._path_from_db(b"a.py") == "a.py"
+
+
+def test_shadow_identity_recompute_failure_and_change_are_fallbacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        original_identity = index.identity
+        with monkeypatch.context() as m:
+            m.setattr(si, "compute_workspace_identity", lambda path: replace(
+                original_identity, workspace_id="other"
+            ))
+            with pytest.raises(IndexUnavailable, match="workspace-identity-changed"):
+                index.shadow_sync(root)
+        with monkeypatch.context() as m:
+            def broken_identity(path):
+                raise OSError("identity stat failed")
+
+            m.setattr(si, "compute_workspace_identity", broken_identity)
+            with pytest.raises(IndexUnavailable, match="workspace-identity-unavailable"):
+                index.shadow_sync(root)
+
+
+def test_publish_rejects_invalid_epoch_and_detects_ignored_state_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        batch = index.read_consistent_batch(index.identity.workspace_id)
+        assert batch.state is not None
+        with pytest.raises(IndexUnavailable, match="expected_epoch"):
+            index.publish_shadow(
+                index.identity.workspace_id,
+                expected_epoch=-1,
+                upserts=(),
+                deletes=(),
+                state=batch.state,
+            )
+        original_publish = index._publish_state
+
+        def ignored_state(state):
+            return None
+
+        with monkeypatch.context() as m:
+            m.setattr(index, "_publish_state", ignored_state)
+            _write(root, "a.py", "changed\n")
+            with pytest.raises(IndexUnavailable, match="post-write-verification-failed"):
+                index.shadow_sync(root)
+        index._publish_state = original_publish

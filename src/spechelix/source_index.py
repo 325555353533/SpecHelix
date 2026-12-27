@@ -29,13 +29,15 @@ from .fingerprint import (
     collect_source,
 )
 from .workspace_identity import (
+    INDEX_DATABASE_VERSION,
     WorkspaceIdentity,
+    _is_within,
     compute_workspace_identity,
     index_database_path,
     safe_cache_dir,
 )
 
-INDEX_SCHEMA_VERSION = 1
+INDEX_SCHEMA_VERSION = INDEX_DATABASE_VERSION
 HASH_ALGORITHM_VERSION = 1
 DEFAULT_BUSY_TIMEOUT_MS = 250
 
@@ -138,7 +140,7 @@ class ShadowRun:
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS workspace_state (
-    workspace_id TEXT PRIMARY KEY,
+    workspace_id TEXT PRIMARY KEY NOT NULL,
     canonical_root TEXT NOT NULL,
     filesystem_identity TEXT NOT NULL,
     git_root TEXT,
@@ -161,7 +163,7 @@ CREATE TABLE IF NOT EXISTS workspace_state (
 );
 CREATE TABLE IF NOT EXISTS source_entries (
     workspace_id TEXT NOT NULL,
-    relative_path NOT NULL,
+    relative_path BLOB NOT NULL,
     kind TEXT NOT NULL,
     size INTEGER,
     mtime_ns INTEGER,
@@ -189,18 +191,108 @@ _ENTRY_COLUMNS = (
 )
 
 
-def _validate_schema(connection: sqlite3.Connection) -> None:
-    expected = {
-        "workspace_state": set(STATE_COLUMNS),
-        "source_entries": {"workspace_id", *_ENTRY_COLUMNS},
+_STATE_REQUIRED_NOT_NULL = frozenset(
+    {
+        "workspace_id",
+        "canonical_root",
+        "filesystem_identity",
+        "git_generation",
+        "collection_generation",
+        "index_schema_version",
+        "fingerprint_schema_version",
+        "fingerprint_policy_version",
+        "hash_algorithm_version",
+        "rebuild_required",
+        "epoch",
     }
-    for table, columns in expected.items():
+)
+_ENTRY_REQUIRED_NOT_NULL = frozenset(
+    {
+        "workspace_id",
+        "relative_path",
+        "kind",
+        "content_sha256",
+        "hash_algorithm_version",
+        "git_generation",
+    }
+)
+_STATE_COLUMN_TYPES = {
+    "workspace_id": "TEXT",
+    "canonical_root": "TEXT",
+    "filesystem_identity": "TEXT",
+    "git_root": "TEXT",
+    "git_head": "TEXT",
+    "git_index_identity": "TEXT",
+    "git_ignore_identity": "TEXT",
+    "git_generation": "INTEGER",
+    "collection_generation": "INTEGER",
+    "watcher_instance_id": "TEXT",
+    "watcher_generation": "INTEGER",
+    "watcher_continuous": "INTEGER",
+    "watcher_overflowed": "INTEGER",
+    "index_schema_version": "INTEGER",
+    "fingerprint_schema_version": "INTEGER",
+    "fingerprint_policy_version": "INTEGER",
+    "generator_version": "TEXT",
+    "hash_algorithm_version": "INTEGER",
+    "rebuild_required": "INTEGER",
+    "epoch": "INTEGER",
+}
+_ENTRY_COLUMN_TYPES = {
+    "workspace_id": "TEXT",
+    "relative_path": "BLOB",
+    "kind": "TEXT",
+    "size": "INTEGER",
+    "mtime_ns": "INTEGER",
+    "file_id": "TEXT",
+    "mode": "INTEGER",
+    "content_sha256": "TEXT",
+    "hash_algorithm_version": "INTEGER",
+    "git_generation": "INTEGER",
+    "last_verified_at": "TEXT",
+}
+_STATE_PK = ("workspace_id",)
+_ENTRY_PK = ("workspace_id", "relative_path")
+
+
+def _validate_schema(connection: sqlite3.Connection) -> None:
+    """Check columns, declared types, NOT NULL flags and key order."""
+
+    expectations = (
+        ("workspace_state", _STATE_COLUMN_TYPES, _STATE_REQUIRED_NOT_NULL, _STATE_PK),
+        ("source_entries", _ENTRY_COLUMN_TYPES, _ENTRY_REQUIRED_NOT_NULL, _ENTRY_PK),
+    )
+    for table, types, required_not_null, expected_pk in expectations:
         rows = connection.execute(f"PRAGMA table_info({table})").fetchall()
-        actual = {row[1] for row in rows}
-        missing = columns - actual
-        if missing:
+        info = {row[1]: row for row in rows}
+        if set(info) != set(types):
+            missing = set(types) - set(info)
+            extra = set(info) - set(types)
             raise IndexUnavailable(
-                "index-schema-mismatch", f"{table} missing columns: {', '.join(sorted(missing))}"
+                "index-schema-mismatch",
+                f"{table} columns mismatch: missing={sorted(missing)} extra={sorted(extra)}",
+            )
+        for column, expected_type in types.items():
+            if str(info[column][2]).upper() != expected_type:
+                raise IndexUnavailable(
+                    "index-schema-mismatch",
+                    f"{table}.{column} type is {info[column][2]!r}, expected {expected_type}",
+                )
+            is_not_null = bool(info[column][3])
+            if column in required_not_null and not is_not_null:
+                raise IndexUnavailable(
+                    "index-schema-mismatch", f"{table}.{column} must be NOT NULL"
+                )
+            if column not in required_not_null and is_not_null:
+                raise IndexUnavailable(
+                    "index-schema-mismatch", f"{table}.{column} unexpected NOT NULL"
+                )
+        pk_order = tuple(
+            name for _, name in sorted((int(row[5]), name) for name, row in info.items() if row[5])
+        )
+        if pk_order != expected_pk:
+            raise IndexUnavailable(
+                "index-schema-mismatch", f"{table} primary key is {pk_order}, expected {expected_pk}"
             )
 
 
@@ -237,11 +329,55 @@ def _row_from_db(row: sqlite3.Row) -> SourceEntryRow:
 def _state_from_db(row: sqlite3.Row) -> dict[str, Any]:
     state = dict(row)
     for key in ("watcher_continuous", "watcher_overflowed"):
-        if state.get(key) is not None:
-            state[key] = bool(state[key])
+        raw = state.get(key)
+        if raw is not None:
+            if isinstance(raw, bool) or not isinstance(raw, int) or raw not in (0, 1):
+                raise ValueError(f"{key} must be 0 or 1")
+            state[key] = bool(raw)
     if state.get("rebuild_required") is not None:
-        state["rebuild_required"] = bool(state["rebuild_required"])
+        raw = state["rebuild_required"]
+        if isinstance(raw, bool) or not isinstance(raw, int) or raw not in (0, 1):
+            raise ValueError("rebuild_required must be 0 or 1")
+        state["rebuild_required"] = bool(raw)
     return state
+
+
+_MAX_GENERATION_VALUE = 2**63 - 2
+
+
+def _validate_state_values(state: dict[str, Any]) -> None:
+    """Reject malformed counters before they can be incremented or converted."""
+
+    for field in ("epoch", "git_generation", "collection_generation"):
+        value = state.get(field)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or value < 0
+            or value > _MAX_GENERATION_VALUE
+        ):
+            raise ValueError(f"{field} must be an integer in [0, {_MAX_GENERATION_VALUE}]")
+    watcher_generation = state.get("watcher_generation")
+    if watcher_generation is not None and (
+        isinstance(watcher_generation, bool)
+        or not isinstance(watcher_generation, int)
+        or watcher_generation < 0
+    ):
+        raise ValueError("watcher_generation must be null or a non-negative integer")
+
+
+def _state_identity_problem(
+    state: dict[str, Any], identity: WorkspaceIdentity, workspace_id: str
+) -> str | None:
+    if state.get("workspace_id") != workspace_id:
+        return "workspace_id does not match"
+    if state.get("canonical_root") != identity.canonical_root:
+        return "canonical_root does not match"
+    if state.get("filesystem_identity") != identity.filesystem_identity:
+        return "filesystem_identity does not match"
+    if state.get("git_root") != identity.git_root:
+        return "git_root does not match"
+    return None
 
 
 def code_digest_from_entries(entries: Iterable[SourceEntryRow]) -> str:
@@ -277,32 +413,92 @@ def _git_dir(git_root: str | None) -> Path | None:
     if dotgit.is_file():
         try:
             first = dotgit.read_text(encoding="utf-8").strip().splitlines()[0]
-        except (OSError, IndexError):
+        except (OSError, UnicodeError, IndexError):
             return None
         if first.startswith("gitdir:"):
             return (Path(git_root) / first[len("gitdir:") :].strip()).resolve()
     return None
 
 
-def _git_ignore_token(git_root: str | None) -> str | None:
+def _git_common_dir(git_dir: Path | None) -> Path | None:
+    if git_dir is None:
+        return None
+    commondir = git_dir / "commondir"
+    try:
+        relative = commondir.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return git_dir
+    return (git_dir / relative).resolve() if relative else git_dir
+
+
+def _git_ignore_token(
+    git_root: str | None, snapshot: SourceSnapshot | None = None
+) -> str | None:
     if git_root is None:
         return None
     root = Path(git_root)
     digest = hashlib.sha256()
     seen = False
     git_dir = _git_dir(git_root)
-    candidates = [root / ".gitignore"]
-    if git_dir is not None:
-        candidates.append(git_dir / "info" / "exclude")
+    common_dir = _git_common_dir(git_dir)
+    candidates: list[Path] = []
+    if snapshot is not None:
+        for relative_path in snapshot.paths:
+            if relative_path == ".gitignore" or relative_path.endswith("/.gitignore"):
+                candidates.append(root / relative_path)
+    else:
+        candidates.append(root / ".gitignore")
+    if common_dir is not None:
+        candidates.append(common_dir / "info" / "exclude")
     for candidate in candidates:
         try:
             data = candidate.read_bytes()
         except OSError:
             continue
         seen = True
+        digest.update(b"\0ignore\0")
+        try:
+            relative = candidate.relative_to(root).as_posix()
+        except ValueError:
+            relative = "info/exclude"
+        digest.update(relative.encode("utf-8", errors="surrogateescape"))
         digest.update(b"\0")
         digest.update(data)
     return digest.hexdigest() if seen else None
+
+
+def _validated_database_path(identity: WorkspaceIdentity, path: Path) -> Path:
+    """Reject any path that can alias or hard-link into the source tree."""
+
+    try:
+        resolved = path.resolve()
+        root = Path(identity.canonical_root).resolve()
+    except OSError as exc:
+        raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
+    if _is_within(resolved, root):
+        raise IndexUnavailable("unsafe-index-path", "database path is inside the source root")
+    if identity.git_root is not None:
+        try:
+            git_root = Path(identity.git_root).resolve()
+        except OSError as exc:
+            raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
+        if _is_within(resolved, git_root):
+            raise IndexUnavailable("unsafe-index-path", "database path is inside the Git root")
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        candidate = resolved if not suffix else resolved.with_name(resolved.name + suffix)
+        try:
+            info = os.lstat(candidate)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
+        if stat_module.S_ISLNK(info.st_mode) or not stat_module.S_ISREG(info.st_mode):
+            raise IndexUnavailable("unsafe-index-path", f"{candidate.name} is not a regular file")
+        if getattr(info, "st_nlink", 1) > 1:
+            raise IndexUnavailable(
+                "unsafe-index-path", f"{candidate.name} has multiple hard links"
+            )
+    return resolved
 
 
 def entries_for_snapshot(
@@ -357,7 +553,7 @@ def _state_for_epoch(
         "git_root": identity.git_root,
         "git_head": git_head,
         "git_index_identity": _stat_token(git_dir / "index") if git_dir is not None else None,
-        "git_ignore_identity": _git_ignore_token(identity.git_root),
+        "git_ignore_identity": _git_ignore_token(identity.git_root, snapshot),
         "git_generation": git_generation,
         "collection_generation": int(previous.get("collection_generation", 0)),
         "watcher_instance_id": previous.get("watcher_instance_id"),
@@ -401,6 +597,7 @@ class SourceIndex:
         busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
     ) -> SourceIndex:
         path = Path(path)
+        path = _validated_database_path(identity, path)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             connection = sqlite3.connect(str(path), timeout=busy_timeout_ms / 1000)
@@ -479,28 +676,28 @@ class SourceIndex:
             raise ValueError("workspace_id does not match this index handle's identity")
         try:
             with self._transaction("DEFERRED"):
-                state_row = self.connection.execute(
+                state_rows = self.connection.execute(
                     "SELECT * FROM workspace_state WHERE workspace_id = ?", (workspace_id,)
-                ).fetchone()
+                ).fetchall()
                 rows = self.connection.execute(
                     f"SELECT {', '.join(_ENTRY_COLUMNS)} FROM source_entries "
                     "WHERE workspace_id = ?",
                     (workspace_id,),
                 ).fetchall()
-            state = _state_from_db(state_row) if state_row is not None else None
+            if len(state_rows) > 1:
+                raise ValueError("duplicate workspace_state rows for one workspace_id")
+            state = _state_from_db(state_rows[0]) if state_rows else None
+            if state is not None:
+                problem = _state_identity_problem(state, self.identity, workspace_id)
+                if problem is not None:
+                    raise ValueError(f"workspace_state identity mismatch: {problem}")
+                _validate_state_values(state)
             entries = tuple(_row_from_db(row) for row in rows)
             if len({entry.relative_path for entry in entries}) != len(entries):
                 raise ValueError("duplicate logical path after decoding stored rows")
             epoch = 0
             if state is not None:
-                raw_epoch = state.get("epoch")
-                if (
-                    isinstance(raw_epoch, bool)
-                    or not isinstance(raw_epoch, int)
-                    or raw_epoch < 0
-                ):
-                    raise ValueError("workspace_state.epoch must be a non-negative integer")
-                epoch = raw_epoch
+                epoch = state["epoch"]
             return IndexBatch(workspace_id=workspace_id, epoch=epoch, state=state, entries=entries)
         except IndexUnavailable:
             raise
@@ -570,16 +767,32 @@ class SourceIndex:
 
         if workspace_id != self.identity.workspace_id:
             raise ValueError("workspace_id does not match this index handle's identity")
-        if state.get("workspace_id") not in (None, workspace_id):
-            raise ValueError("state workspace_id does not match the index handle")
-        if state.get("canonical_root") not in (None, self.identity.canonical_root):
-            raise ValueError("state canonical_root does not match the index handle")
+        problem = _state_identity_problem(state, self.identity, workspace_id)
+        if problem is not None:
+            raise ValueError(f"state {problem}")
+        _validate_state_values(state)
+        if (
+            isinstance(expected_epoch, bool)
+            or not isinstance(expected_epoch, int)
+            or expected_epoch < 0
+            or expected_epoch >= _MAX_GENERATION_VALUE
+        ):
+            raise IndexUnavailable("invalid-index-state", "expected_epoch is invalid or exhausted")
         with self._transaction("IMMEDIATE"):
-            row = self.connection.execute(
+            epoch_rows = self.connection.execute(
                 "SELECT epoch FROM workspace_state WHERE workspace_id = ?", (workspace_id,)
-            ).fetchone()
-            raw_epoch = row[0] if row is not None else 0
-            if isinstance(raw_epoch, bool) or not isinstance(raw_epoch, int) or raw_epoch < 0:
+            ).fetchall()
+            if len(epoch_rows) > 1:
+                raise IndexUnavailable(
+                    "invalid-index-state", "duplicate workspace_state rows for one workspace_id"
+                )
+            raw_epoch = epoch_rows[0][0] if epoch_rows else 0
+            if (
+                isinstance(raw_epoch, bool)
+                or not isinstance(raw_epoch, int)
+                or raw_epoch < 0
+                or raw_epoch > _MAX_GENERATION_VALUE
+            ):
                 raise IndexUnavailable("invalid-index-state", "workspace_state.epoch is invalid")
             actual_epoch = raw_epoch
             if actual_epoch != expected_epoch:
@@ -589,6 +802,20 @@ class SourceIndex:
             new_state = dict(state)
             new_state["epoch"] = expected_epoch + 1
             self._publish_state(new_state)
+            state_rows = self.connection.execute(
+                "SELECT * FROM workspace_state WHERE workspace_id = ?", (workspace_id,)
+            ).fetchall()
+            if len(state_rows) != 1:
+                raise IndexUnavailable(
+                    "post-write-verification-failed",
+                    f"persisted workspace_state row count is {len(state_rows)}",
+                )
+            saved_state = _state_from_db(state_rows[0])
+            if any(saved_state.get(column) != new_state.get(column) for column in STATE_COLUMNS):
+                raise IndexUnavailable(
+                    "post-write-verification-failed",
+                    "persisted workspace_state does not match the published state",
+                )
             if expected_entries is not None:
                 saved_rows = self.connection.execute(
                     f"SELECT {', '.join(_ENTRY_COLUMNS)} FROM source_entries "
@@ -596,14 +823,19 @@ class SourceIndex:
                     (workspace_id,),
                 ).fetchall()
                 persisted = tuple(_row_from_db(row) for row in saved_rows)
-                expected_paths = [entry.relative_path for entry in expected_entries]
+                persisted_map = {entry.relative_path: entry for entry in persisted}
                 if (
                     len(persisted) != len(expected_entries)
-                    or [entry.relative_path for entry in persisted] != expected_paths
+                    or len(persisted_map) != len(persisted)
                     or code_digest_from_entries(persisted)
                     != code_digest_from_entries(expected_entries)
-                    or {entry.relative_path: _entry_signature(entry) for entry in persisted}
-                    != {entry.relative_path: _entry_signature(entry) for entry in expected_entries}
+                    or {
+                        path: _entry_signature(entry) for path, entry in persisted_map.items()
+                    }
+                    != {
+                        entry.relative_path: _entry_signature(entry)
+                        for entry in expected_entries
+                    }
                 ):
                     raise IndexUnavailable(
                         "post-write-verification-failed",
@@ -627,6 +859,8 @@ class SourceIndex:
         before_count = len(self.sql_trace)
         # Order is part of the consistency protocol: base epoch -> strict scan.
         base = self.read_consistent_batch(self.identity.workspace_id)
+        if base.epoch >= _MAX_GENERATION_VALUE:
+            raise IndexUnavailable("invalid-index-state", "epoch is too large to advance")
         previous = base.state or {}
         try:
             snapshot = collect_source(root)

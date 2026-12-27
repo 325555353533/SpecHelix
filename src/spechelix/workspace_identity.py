@@ -17,6 +17,7 @@ from pathlib import Path
 CACHE_ENV = "SPECHELIX_CACHE_DIR"
 CACHE_DIRNAME = "spechelix"
 INDEX_DIRNAME = "source-index"
+INDEX_DATABASE_VERSION = 2  # v2: BLOB path keys + explicit key constraints
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,7 +135,9 @@ def index_database_path(
     base = safe_cache_dir(root, cache_dir=cache_dir)
     if base is None:
         return None
-    database = base / INDEX_DIRNAME / f"{identity.workspace_id}.sqlite3"
+    # The schema-version namespace leaves old v1/TEXT caches untouched and lets
+    # a fresh shadow index be created without deleting another process's DB.
+    database = base / INDEX_DIRNAME / f"{identity.workspace_id}.v{INDEX_DATABASE_VERSION}.sqlite3"
     try:
         resolved_database = database.resolve()
         root_resolved = Path(root).resolve()
