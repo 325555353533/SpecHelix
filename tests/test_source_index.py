@@ -1668,8 +1668,26 @@ def test_index_database_path_rejects_namespaced_or_unresolvable_identity(tmp_pat
     assert wi.index_database_path(namespaced_root, root=root, cache_dir=_CACHE_PARENT) is None
     namespaced_git = replace(identity, git_root="\\\\?\\" + (identity.git_root or "x"))
     assert wi.index_database_path(namespaced_git, root=root, cache_dir=_CACHE_PARENT) is None
-    bad_git = replace(identity, git_root="\x00bad")
+    # Use an absolute path so this still exercises the resolution failure.
+    bad_git = replace(identity, git_root=str(root / "\x00bad"))
     assert wi.index_database_path(bad_git, root=root, cache_dir=_CACHE_PARENT) is None
+
+
+@pytest.mark.parametrize("field", ["canonical_root", "git_root"])
+def test_relative_workspace_input_is_normalized_but_relative_identity_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    root = Path("repo")
+    root.mkdir()
+    identity = wi.compute_workspace_identity(root)
+    database = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert database is not None
+    relative = replace(identity, **{field: "repo"})
+    assert wi.index_database_path(relative, root=root, cache_dir=_CACHE_PARENT) is None
+    with pytest.raises(IndexUnavailable, match="unsafe-index-path"), SourceIndex.open(relative, database):
+        pytest.fail("direct open accepted a relative identity")
+    assert not database.exists()
 
 
 def test_git_common_dir_without_commondir_and_path_from_db_text(tmp_path: Path) -> None:
