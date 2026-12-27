@@ -34,6 +34,7 @@ from .workspace_identity import (
     _is_within,
     compute_workspace_identity,
     index_database_path,
+    resolved_comparable_path,
     safe_cache_dir,
 )
 
@@ -312,6 +313,13 @@ def _row_from_db(row: sqlite3.Row) -> SourceEntryRow:
     raw_path = row["relative_path"]
     if not isinstance(raw_path, bytes):
         raise ValueError(f"invalid stored path type: {type(raw_path).__name__}")
+    checksum = row["content_sha256"]
+    if (
+        not isinstance(checksum, str)
+        or len(checksum) != 64
+        or any(character not in "0123456789abcdef" for character in checksum)
+    ):
+        raise ValueError("content_sha256 must be 64 lowercase hexadecimal characters")
     return SourceEntryRow(
         relative_path=_path_from_db(raw_path),
         kind=row["kind"],
@@ -319,7 +327,7 @@ def _row_from_db(row: sqlite3.Row) -> SourceEntryRow:
         mtime_ns=row["mtime_ns"],
         file_id=row["file_id"],
         mode=row["mode"],
-        content_sha256=row["content_sha256"],
+        content_sha256=checksum,
         hash_algorithm_version=row["hash_algorithm_version"],
         git_generation=row["git_generation"],
         last_verified_at=row["last_verified_at"],
@@ -366,9 +374,31 @@ def _validate_state_values(state: dict[str, Any]) -> None:
         raise ValueError("watcher_generation must be null or a non-negative integer")
 
 
+def _next_generation(previous: dict[str, Any], field: str, *, changed: bool) -> int:
+    current = int(previous.get(field, 0))
+    if not changed:
+        return current
+    if current >= _MAX_GENERATION_VALUE:
+        raise IndexUnavailable("invalid-index-state", f"{field} is exhausted")
+    return current + 1
+
+
+def _next_git_generation(
+    previous: dict[str, Any], snapshot: SourceSnapshot
+) -> int:
+    return _next_generation(
+        previous,
+        "git_generation",
+        changed=previous.get("git_head") != snapshot.git_context.head,
+    )
+
+
 def _state_identity_problem(
     state: dict[str, Any], identity: WorkspaceIdentity, workspace_id: str
 ) -> str | None:
+    for field in ("workspace_id", "canonical_root", "filesystem_identity", "git_root"):
+        if field not in state:
+            return f"{field} is missing"
     if state.get("workspace_id") != workspace_id:
         return "workspace_id does not match"
     if state.get("canonical_root") != identity.canonical_root:
@@ -416,7 +446,10 @@ def _git_dir(git_root: str | None) -> Path | None:
         except (OSError, UnicodeError, IndexError):
             return None
         if first.startswith("gitdir:"):
-            return (Path(git_root) / first[len("gitdir:") :].strip()).resolve()
+            try:
+                return (Path(git_root) / first[len("gitdir:") :].strip()).resolve()
+            except (OSError, ValueError):
+                return None
     return None
 
 
@@ -428,7 +461,12 @@ def _git_common_dir(git_dir: Path | None) -> Path | None:
         relative = commondir.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
         return git_dir
-    return (git_dir / relative).resolve() if relative else git_dir
+    if not relative:
+        return git_dir
+    try:
+        return (git_dir / relative).resolve()
+    except (OSError, ValueError):
+        return None
 
 
 def _git_ignore_token(
@@ -437,23 +475,40 @@ def _git_ignore_token(
     if git_root is None:
         return None
     root = Path(git_root)
+    snapshot_root = snapshot.root if snapshot is not None else root
     digest = hashlib.sha256()
     seen = False
     git_dir = _git_dir(git_root)
     common_dir = _git_common_dir(git_dir)
-    candidates: list[Path] = []
+    candidates: dict[str, Path] = {}
+
+    def add(candidate: Path) -> None:
+        candidates.setdefault(str(candidate), candidate)
+
+    # Always probe the effective .gitignore even when that file is itself
+    # ignored by Git (and therefore absent from ``snapshot.paths``).
+    directories: list[Path] = []
+    directory = snapshot_root
+    while directory != root and directory.parent != directory:
+        try:
+            directory.relative_to(root)
+        except ValueError:
+            break
+        directories.append(directory)
+        directory = directory.parent
+    directories.append(root)
+    for item in reversed(directories):
+        add(item / ".gitignore")
     if snapshot is not None:
         for relative_path in snapshot.paths:
             if relative_path == ".gitignore" or relative_path.endswith("/.gitignore"):
-                candidates.append(root / relative_path)
-    else:
-        candidates.append(root / ".gitignore")
+                add(snapshot_root / relative_path)
     if common_dir is not None:
-        candidates.append(common_dir / "info" / "exclude")
-    for candidate in candidates:
+        add(common_dir / "info" / "exclude")
+    for candidate in candidates.values():
         try:
             data = candidate.read_bytes()
-        except OSError:
+        except (OSError, ValueError):
             continue
         seen = True
         digest.update(b"\0ignore\0")
@@ -471,16 +526,16 @@ def _validated_database_path(identity: WorkspaceIdentity, path: Path) -> Path:
     """Reject any path that can alias or hard-link into the source tree."""
 
     try:
-        resolved = path.resolve()
-        root = Path(identity.canonical_root).resolve()
-    except OSError as exc:
+        resolved = resolved_comparable_path(path)
+        root = resolved_comparable_path(identity.canonical_root)
+    except (OSError, ValueError) as exc:
         raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
     if _is_within(resolved, root):
         raise IndexUnavailable("unsafe-index-path", "database path is inside the source root")
     if identity.git_root is not None:
         try:
-            git_root = Path(identity.git_root).resolve()
-        except OSError as exc:
+            git_root = resolved_comparable_path(identity.git_root)
+        except (OSError, ValueError) as exc:
             raise IndexUnavailable("unsafe-index-path", str(exc)) from exc
         if _is_within(resolved, git_root):
             raise IndexUnavailable("unsafe-index-path", "database path is inside the Git root")
@@ -542,9 +597,7 @@ def _state_for_epoch(
 ) -> dict[str, Any]:
     previous = previous or {}
     git_head = snapshot.git_context.head
-    git_generation = int(previous.get("git_generation", 0))
-    if previous.get("git_head") != git_head:
-        git_generation += 1
+    git_generation = _next_git_generation(previous, snapshot)
     git_dir = _git_dir(identity.git_root)
     return {
         "workspace_id": identity.workspace_id,
@@ -778,6 +831,8 @@ class SourceIndex:
             or expected_epoch >= _MAX_GENERATION_VALUE
         ):
             raise IndexUnavailable("invalid-index-state", "expected_epoch is invalid or exhausted")
+        if expected_entries is None:
+            raise ValueError("expected_entries is required to publish a shadow batch")
         with self._transaction("IMMEDIATE"):
             epoch_rows = self.connection.execute(
                 "SELECT epoch FROM workspace_state WHERE workspace_id = ?", (workspace_id,)
@@ -846,8 +901,8 @@ class SourceIndex:
     def shadow_sync(self, root: Path | str) -> ShadowOutcome:
         """Read the base epoch first, then compare a fresh strict source snapshot."""
 
-        root = Path(root).resolve()
-        if root != Path(self.identity.canonical_root).resolve():
+        root = resolved_comparable_path(root)
+        if root != resolved_comparable_path(self.identity.canonical_root):
             raise ValueError("root does not match this index handle's workspace identity")
         try:
             current = compute_workspace_identity(root)
@@ -864,9 +919,7 @@ class SourceIndex:
         previous = base.state or {}
         try:
             snapshot = collect_source(root)
-            git_generation = int(previous.get("git_generation", 0))
-            if previous.get("git_head") != snapshot.git_context.head:
-                git_generation += 1
+            git_generation = _next_git_generation(previous, snapshot)
             rows = entries_for_snapshot(root, snapshot, git_generation=git_generation)
         except (OSError, ValueError, UnicodeError, SourceUnstableError) as exc:
             raise IndexUnavailable("source-unstable", str(exc)) from exc
@@ -888,6 +941,9 @@ class SourceIndex:
         updated = len(upserts) - inserted
         current_paths = {row.relative_path for row in rows}
         deletes = tuple(sorted(path for path in old if path not in current_paths))
+        collection_changed = base.state is None or bool(inserted or deletes)
+        if collection_changed:
+            _next_generation(previous, "collection_generation", changed=True)
         candidate_state = _state_for_epoch(self.identity, snapshot, base.state, epoch=base.epoch)
         state_changed = base.state is not None and any(
             candidate_state.get(column) != base.state.get(column)
@@ -895,9 +951,10 @@ class SourceIndex:
             if column not in {"epoch", "collection_generation"}
         )
         state = _state_for_epoch(self.identity, snapshot, base.state, epoch=base.epoch + 1)
-        collection_changed = base.state is None or bool(inserted or deletes)
         if collection_changed:
-            state["collection_generation"] = int(previous.get("collection_generation", 0)) + 1
+            state["collection_generation"] = _next_generation(
+                previous, "collection_generation", changed=True
+            )
         write_transactions = 0
         epoch = base.epoch
         state_written = False

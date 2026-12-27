@@ -38,12 +38,21 @@ def _fresh_outside_cache():
     global _CACHE_PARENT
     repo_root = Path(__file__).resolve().parents[1]
     temp_parent = Path(tempfile.gettempdir()).resolve()
-    if temp_parent == repo_root or repo_root in temp_parent.parents:
+    while temp_parent == repo_root or repo_root in temp_parent.parents:
         temp_parent = temp_parent.parent
     owned = Path(tempfile.mkdtemp(prefix="pr04-index-tests-", dir=temp_parent))
     _CACHE_PARENT = owned
     yield owned
     shutil.rmtree(owned, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _explicit_test_git_boundary(tmp_path: Path) -> Path:
+    """Do not let the host's outer repository decide each test's git_root."""
+
+    boundary = tmp_path / ".git"
+    boundary.mkdir(exist_ok=True)
+    return boundary
 
 
 def _index_for(root: Path, cache: Path) -> SourceIndex:
@@ -247,11 +256,21 @@ def test_epoch_check_rejects_stale_publish(tmp_path: Path) -> None:
         rows = entries_for_snapshot(root, snapshot)
         state = si._state_for_epoch(identity, snapshot, None, epoch=1)
         assert index.publish_shadow(
-            identity.workspace_id, expected_epoch=0, upserts=rows, deletes=[], state=state
+            identity.workspace_id,
+            expected_epoch=0,
+            upserts=rows,
+            deletes=[],
+            state=state,
+            expected_entries=rows,
         ) == 1
         with pytest.raises(IndexConflict):
             index.publish_shadow(
-                identity.workspace_id, expected_epoch=0, upserts=rows, deletes=[], state=state
+                identity.workspace_id,
+                expected_epoch=0,
+                upserts=rows,
+                deletes=[],
+                state=state,
+                expected_entries=rows,
             )
         batch = index.read_consistent_batch(identity.workspace_id)
         assert batch.epoch == 1 and len(batch.entries) == 1
@@ -436,6 +455,7 @@ def test_two_process_epoch_conflict_then_reread_recovers(tmp_path: Path) -> None
                 upserts=rows,
                 deletes=[],
                 state=state,
+                expected_entries=rows,
             )
         assert exc.value.expected_epoch == 1 and exc.value.actual_epoch == 2
         after_conflict = index.read_consistent_batch(identity.workspace_id)
@@ -1028,7 +1048,7 @@ def test_linked_worktree_ignore_identity_uses_commondir_and_all_gitignores(
     exclude.write_text("*.tmp\n", encoding="utf-8")
     _write(worktree, ".gitignore", "build/\n")
     _write(worktree, "sub/.gitignore", "*.log\n")
-    snapshot = SimpleNamespace(paths=[".gitignore", "sub/.gitignore"])
+    snapshot = SimpleNamespace(root=worktree, paths=[".gitignore", "sub/.gitignore"])
     first = si._git_ignore_token(str(worktree), snapshot)
     assert first is not None
     (worktree / "sub" / ".gitignore").write_text("*.bak\n", encoding="utf-8")
@@ -1054,6 +1074,163 @@ def test_versioned_cache_namespace_ignores_old_text_cache(tmp_path: Path) -> Non
     legacy.write_bytes(b"legacy text-path cache")
     result = run_shadow(root, cache_dir=_CACHE_PARENT)
     assert result.outcome is not None and result.equal is True
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended path alias")
+def test_windows_extended_paths_cannot_escape_cache_guard(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    source = root / "empty.py"
+    source.write_bytes(b"")
+    identity = wi.compute_workspace_identity(root)
+    extended_source = Path("\\\\?\\" + str(source))
+    with pytest.raises(IndexUnavailable):
+        SourceIndex.open(identity, extended_source)
+    assert source.stat().st_size == 0
+    assert (
+        wi.compute_workspace_identity(Path("\\\\?\\" + str(root))).canonical_root
+        == identity.canonical_root
+    )
+    extended_cache = Path("\\\\?\\" + str(root / "cache"))
+    result = run_shadow(root, cache_dir=extended_cache)
+    assert result.outcome is None and result.fallback_reason == "cache-path-unavailable"
+    assert not (root / "cache").exists()
+
+
+def test_generation_exhaustion_falls_back_before_increment(tmp_path: Path) -> None:
+    max_generation = 2**63 - 2
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        index.connection.execute(
+            "UPDATE workspace_state SET collection_generation = ?", (max_generation,)
+        )
+        index.connection.commit()
+    _write(root, "b.py", "b\n")
+    collection = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert collection.outcome is None and collection.fallback_reason == "invalid-index-state"
+
+    root_git = tmp_path / "repo_git"
+    root_git.mkdir()
+    _write(root_git, "a.py", "a\n")
+    with _index_for(root_git, _CACHE_PARENT) as index:
+        index.shadow_sync(root_git)
+        index.connection.execute(
+            "UPDATE workspace_state SET git_generation = ?, git_head = 'previous-head'",
+            (max_generation,),
+        )
+        index.connection.commit()
+    git_gen = run_shadow(root_git, cache_dir=_CACHE_PARENT)
+    assert git_gen.outcome is None and git_gen.fallback_reason == "invalid-index-state"
+
+
+def test_nul_git_metadata_does_not_escape_shadow(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    (root / ".git").write_bytes(b"gitdir: x\x00x\n")
+    assert si._git_dir(str(root)) is None
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is not None
+    assert result.code_digest == collect_source(root).code_digest
+
+    commondir_root = tmp_path / "commondir-repo"
+    commondir_root.mkdir()
+    _write(commondir_root, "a.py", "a\n")
+    git_dir = commondir_root / ".git"
+    git_dir.mkdir()
+    (git_dir / "commondir").write_bytes(b"x\x00x")
+    assert si._git_common_dir(git_dir) is None
+    second = run_shadow(commondir_root, cache_dir=_CACHE_PARENT)
+    assert second.outcome is not None
+
+
+def test_blob_checksum_trigger_returns_strict_fallback(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        index.connection.execute(
+            "CREATE TRIGGER corrupt_checksum AFTER UPDATE OF content_sha256 "
+            "ON source_entries BEGIN UPDATE source_entries "
+            "SET content_sha256 = CAST(NEW.content_sha256 AS BLOB) "
+            "WHERE workspace_id = NEW.workspace_id "
+            "AND relative_path = NEW.relative_path; END"
+        )
+        index.connection.commit()
+        _write(root, "a.py", "changed\n")
+        with pytest.raises(IndexUnavailable, match="invalid-index-state"):
+            index.shadow_sync(root)
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is None and result.fallback_reason == "invalid-index-state"
+    assert result.code_digest == collect_source(root).code_digest
+
+
+def test_publish_shadow_requires_expected_entries(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    with _index_for(root, _CACHE_PARENT) as index:
+        index.shadow_sync(root)
+        batch = index.read_consistent_batch(index.identity.workspace_id)
+        assert batch.state is not None
+        with pytest.raises(ValueError, match="expected_entries"):
+            index.publish_shadow(
+                index.identity.workspace_id,
+                expected_epoch=batch.epoch,
+                upserts=(),
+                deletes=(),
+                state=batch.state,
+            )
+
+
+def test_missing_git_root_key_rejected_for_no_git_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as m:
+        m.setattr(wi, "_find_git_root", lambda path: None)
+        root = tmp_path / "repo"
+        root.mkdir()
+        _write(root, "a.py", "a\n")
+        with _index_for(root, _CACHE_PARENT) as index:
+            index.shadow_sync(root)
+            batch = index.read_consistent_batch(index.identity.workspace_id)
+            assert batch.state is not None and batch.state["git_root"] is None
+            state = dict(batch.state)
+            state.pop("git_root")
+            with pytest.raises(ValueError, match="git_root"):
+                index.publish_shadow(
+                    index.identity.workspace_id,
+                    expected_epoch=batch.epoch,
+                    upserts=(),
+                    deletes=(),
+                    state=state,
+                    expected_entries=batch.entries,
+                )
+
+
+def test_ignored_and_nested_gitignore_rules_still_affect_identity(tmp_path: Path) -> None:
+    root = tmp_path / "outer"
+    root.mkdir()
+    _write(root, ".gitignore", "one.txt\n")
+    sub = root / "sub"
+    sub.mkdir()
+    _write(sub, ".gitignore", "*.log\n")
+    outer_token = si._git_ignore_token(str(root), SimpleNamespace(root=root, paths=("a.py",)))
+    assert outer_token is not None
+    assert si._git_ignore_token(str(root), SimpleNamespace(root=root, paths=())) == outer_token
+    _write(root, ".gitignore", "two.txt\n")
+    changed_outer = si._git_ignore_token(str(root), SimpleNamespace(root=root, paths=()))
+    assert changed_outer is not None and changed_outer != outer_token
+
+    nested = si._git_ignore_token(str(root), SimpleNamespace(root=sub, paths=("a.py",)))
+    assert nested is not None
+    _write(sub, ".gitignore", "*.bak\n")
+    changed_nested = si._git_ignore_token(str(root), SimpleNamespace(root=sub, paths=("a.py",)))
+    assert changed_nested is not None and changed_nested != nested
 
 
 def test_open_rejects_git_root_and_nonregular_database_paths(tmp_path: Path) -> None:
