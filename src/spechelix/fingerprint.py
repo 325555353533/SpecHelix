@@ -190,7 +190,9 @@ class SourceSnapshot:
     git_context: GitContext
 
 
-def _run_git(root: Path, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> subprocess.CompletedProcess[bytes] | None:
+def _run_git(
+    root: Path, args: list[str], *, timeout: int = _GIT_TIMEOUT, stdin: bytes | None = None
+) -> subprocess.CompletedProcess[bytes] | None:
     git = shutil.which("git")
     if git is None:
         return None
@@ -202,6 +204,7 @@ def _run_git(root: Path, args: list[str], *, timeout: int = _GIT_TIMEOUT) -> sub
     try:
         return subprocess.run(
             [git, "-C", str(root), *args],
+            input=stdin,
             capture_output=True,
             timeout=timeout,
             check=False,

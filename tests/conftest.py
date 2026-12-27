@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from spechelix import workspace_identity as wi
 from spechelix.policy import TRACK_POLICY
 from spechelix.service import SpecHelix
 
@@ -37,6 +38,19 @@ GATE_RUNNER_CODE = (
     "if __name__ == '__main__':\n"
     "    raise SystemExit(main())\n"
 )
+
+
+@pytest.fixture
+def index_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Isolate Git discovery and prevent optional status refreshes changing the index."""
+    # Do not delete inherited empty GIT_CONFIG_VALUE_* entries: restoring an
+    # empty string on Windows removes it from subsequent child environments.
+    for name in wi._GIT_DISCOVERY_ENV:
+        if os.environ.get(name):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "0")
 
 
 @pytest.fixture

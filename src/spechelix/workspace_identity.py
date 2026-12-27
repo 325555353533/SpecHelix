@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,7 +63,7 @@ def _git_boundary(canonical: Path) -> tuple[Path | None, bool]:
         if text:
             try:
                 return Path(text).resolve(), False
-            except (OSError, ValueError):
+            except (OSError, ValueError, RuntimeError):
                 pass
     for candidate in (canonical, *canonical.parents):
         if (candidate / ".git").exists():
@@ -143,6 +144,95 @@ def index_current_pointer_path(database: Path) -> Path:
     return database.with_name(database.name + ".current")
 
 
+_POINTER_READ_LIMIT = 4096
+
+
+def _read_pointer_state(pointer: Path) -> tuple[str, bytes]:
+    try:
+        info = pointer.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return ("unreadable", b"")
+        with pointer.open("rb", buffering=0) as stream:
+            data = stream.read(_POINTER_READ_LIMIT + 1)
+    except FileNotFoundError:
+        return ("missing", b"")
+    except (OSError, ValueError, RuntimeError):
+        return ("unreadable", b"")
+    if len(data) > _POINTER_READ_LIMIT:
+        return ("oversize", b"")
+    return ("file", data)
+
+
+def _is_junction(info: os.stat_result) -> bool:
+    # Path.is_junction is unavailable on Python 3.11.
+    return getattr(info, "st_reparse_tag", None) == getattr(
+        stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003
+    )
+
+
+def _directory_aliases_overlap_cache(worktree_root: Path, cache: Path) -> bool:
+    """Fail closed on ambiguous aliases, including ignored but tracked paths.
+
+    Resolve links even when their final target does not exist yet. Never follow
+    a loop. Bound metadata work outside the root, without reading file contents.
+    """
+    try:
+        cache = cache.resolve()
+        start = worktree_root.resolve()
+        seen = {start}
+        pending = [start]
+        outside_budget = 50_000
+        while pending:
+            current = pending.pop()
+            outside = not _is_within(current, start)
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    if outside:
+                        outside_budget -= 1
+                        if outside_budget < 0:
+                            return True
+                    is_link = entry.is_symlink()
+                    if not is_link and not entry.is_dir(follow_symlinks=False):
+                        continue
+                    child = Path(entry.path)
+                    if is_link or (os.name == "nt" and _is_junction(entry.stat(follow_symlinks=False))):
+                        child = child.resolve()
+                        if _is_within(child, cache) or _is_within(cache, child):
+                            return True
+                        if not child.is_dir():
+                            continue
+                    if child not in seen:
+                        seen.add(child)
+                        pending.append(child)
+        return False
+    except (OSError, ValueError, RuntimeError):
+        return True
+
+
+def _source_aliases_overlap_cache(root: Path, git_root: Path | None, cache: Path) -> bool:
+    # GIT_WORK_TREE can point outside the directory actually hashed. In that
+    # case neither root is sufficient to establish a safe cache boundary.
+    if git_root is not None and _directory_aliases_overlap_cache(git_root, cache):
+        return True
+    if git_root is None or not _is_within(root, git_root):
+        return _directory_aliases_overlap_cache(root, cache)
+    return False
+
+
+def _pointer_target(default: Path, state: tuple[str, bytes]) -> Path | None:
+    """Decode a bounded pointer. Never interpret invalid data as no pointer."""
+    kind, raw = state
+    if kind == "missing":
+        return default
+    if kind != "file":
+        return None
+    prefix = re.escape(default.stem.encode("utf-8"))
+    name = raw.strip()
+    if not re.fullmatch(prefix + rb"\.rebuild-[0-9a-f]{32}\.sqlite3", name):
+        return None
+    return default.with_name(name.decode("utf-8"))
+
+
 def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> Path | None:
     """Return a cache directory guaranteed to be outside the source tree.
 
@@ -160,7 +250,7 @@ def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> 
     try:
         resolved = chosen.resolve()
         root_resolved = Path(root).resolve()
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return None
     if _is_within(resolved, root_resolved):
         return None
@@ -170,6 +260,8 @@ def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> 
     if git_probe_uncertain:
         return None
     if git_root is not None and _is_within(resolved, git_root.resolve()):
+        return None
+    if _source_aliases_overlap_cache(root_resolved, git_root, resolved):
         return None
     return resolved
 
@@ -195,49 +287,35 @@ def index_database_path(
     # a fresh shadow index be created without deleting another process's DB.
     database = base / INDEX_DIRNAME / f"{identity.workspace_id}.v{INDEX_DATABASE_VERSION}.sqlite3"
     try:
+        if database.parent.resolve() != database.parent or database.is_symlink():
+            return None
         resolved_database = database.resolve()
         root_resolved = Path(root).resolve()
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return None
     if _is_within(resolved_database, root_resolved):
         return None
     if identity.git_root is not None:
         try:
             git_resolved = Path(identity.git_root).resolve()
-        except (OSError, ValueError):
+        except (OSError, ValueError, RuntimeError):
             return None
         if _is_within(resolved_database, git_resolved):
             return None
     pointer = index_current_pointer_path(database)
+    candidate = _pointer_target(database, _read_pointer_state(pointer))
+    if candidate is None or candidate == database:
+        return candidate
     try:
-        pointer_bytes = pointer.read_bytes()
-    except FileNotFoundError:
-        return database
-    except (OSError, ValueError):
-        return None
-    if len(pointer_bytes) > 4096:
-        return None
-    try:
-        pointer_name = pointer_bytes.decode("utf-8").strip()
-    except UnicodeError:
-        return None
-    expected_name = re.compile(
-        rf"{re.escape(identity.workspace_id)}\.v{INDEX_DATABASE_VERSION}"
-        r"\.rebuild-[0-9a-f]{32}\.sqlite3"
-    )
-    if expected_name.fullmatch(pointer_name) is None:
-        return None
-    candidate = database.with_name(pointer_name)
-    try:
+        info = candidate.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return None
         candidate_resolved = candidate.resolve()
-    except (OSError, ValueError):
-        return None
-    if not candidate_resolved.is_file():
+    except (OSError, ValueError, RuntimeError):
         return None
     if _is_within(candidate_resolved, root_resolved) or (
         identity.git_root is not None
         and _is_within(candidate_resolved, git_resolved)
     ):
         return None
-    database = candidate
-    return database
+    return candidate

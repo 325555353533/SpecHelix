@@ -47,7 +47,7 @@ def _fresh_outside_cache():
 
 
 @pytest.fixture(autouse=True)
-def _explicit_test_git_boundary(tmp_path: Path) -> Path:
+def _explicit_test_git_boundary(tmp_path: Path, index_git_env: None) -> Path:
     """Do not let the host's outer repository decide each test's git_root."""
 
     gf.init_git(tmp_path)
@@ -1703,6 +1703,7 @@ def test_rebuild_helpers_cleanup_and_pointer_failure(
     default = tmp_path / "index.sqlite3"
     built = tmp_path / "index.rebuild.sqlite3"
     built.write_bytes(b"x")
+    plan = si.RebuildPlan.capture(default, 80)
 
     def fail_replace(source, target):
         raise OSError("replace failed")
@@ -1710,7 +1711,7 @@ def test_rebuild_helpers_cleanup_and_pointer_failure(
     with monkeypatch.context() as m:
         m.setattr(si.os, "replace", fail_replace)
         with pytest.raises(IndexUnavailable, match="rebuild-publish-failed"):
-            si._publish_rebuild_pointer(default, built)
+            si._publish_rebuild_pointer(plan, built)
     pointer = wi.index_current_pointer_path(default)
     assert not pointer.exists()
     assert not list(default.parent.glob("*.tmp"))
@@ -1844,9 +1845,9 @@ def test_rebuild_conflict_does_not_overwrite_changed_pointer(
     pointer = wi.index_current_pointer_path(default)
     original_publish = si._publish_rebuild_pointer
 
-    def pause_then_publish(default_path: Path, candidate: Path) -> None:
+    def pause_then_publish(plan: si.RebuildPlan, candidate: Path) -> None:
         pointer.write_text("changed-during-build", encoding="utf-8")
-        original_publish(default_path, candidate)
+        original_publish(plan, candidate)
 
     with monkeypatch.context() as m:
         m.setattr(si, "_publish_rebuild_pointer", pause_then_publish)
