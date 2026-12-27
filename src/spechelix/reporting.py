@@ -120,7 +120,7 @@ def _load_junit_xml(path: Path) -> tuple[CheckCounts | None, str | None]:
 def _load_junit_xml_bytes(data: bytes) -> tuple[CheckCounts | None, str | None]:
     try:
         root = ET.fromstring(data)
-    except (ET.ParseError, ValueError) as exc:
+    except (ET.ParseError, ValueError, LookupError) as exc:
         return None, f"JUnit XML report cannot be parsed: {exc}"
     root_name = _local_name(root.tag)
     if root_name == "testsuite":
