@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1443,9 +1443,11 @@ class SpecHelix:
                 specs_before[cap] = None
             specs_after[cap] = sha256_text(rendered)
 
-        now_dt = datetime.now(UTC)
-        archived_at = now_dt.isoformat(timespec="microseconds").replace("+00:00", "Z")
-        local_date = now_dt.astimezone().strftime("%Y-%m-%d")
+        # Preserve the writer's date offset, including +00:00. Older writers
+        # emitted Z even when the folder was named in another time zone.
+        now_dt = datetime.now(UTC).astimezone()
+        archived_at = now_dt.isoformat(timespec="microseconds")
+        local_date = now_dt.strftime("%Y-%m-%d")
         final_dir = self.ws.archive_dir / f"{local_date}-{manifest.id}"
         if final_dir.exists():
             raise HelixError(f"Archive destination already exists: {final_dir}", exit_code=1)
@@ -1995,13 +1997,19 @@ class SpecHelix:
                         if parsed_archived_dt.tzinfo is None:
                             raise ValueError("missing timezone")
                         archived_dt = parsed_archived_dt
-                        expected_date = archived_dt.astimezone().strftime("%Y-%m-%d")
-                        if not folder.name.startswith(expected_date + "-"):
-                            errors.append(
-                                f"Archive '{folder.name}' manifest archived_at {archived_at_raw} does not match "
-                                f"its local archive date {expected_date}."
+                        dates = {archived_dt.date()}
+                        if archived_at_raw.endswith("Z"):
+                            # A legacy timestamp lacks the writer's local offset.
+                            # Only dates possible in UTC-12 through UTC+14 qualify.
+                            dates.update(
+                                (archived_dt + timedelta(hours=offset)).date() for offset in (-12, 14)
                             )
-                    except ValueError:
+                        if not any(folder.name.startswith(f"{day}-") for day in dates):
+                            errors.append(
+                                f"Archive '{folder.name}' manifest archived_at {archived_at_raw} "
+                                "does not match its local archive date."
+                            )
+                    except (ValueError, OverflowError):
                         errors.append(
                             f"Archive '{folder.name}' manifest archived_at is not a valid ISO-8601 timestamp with timezone."
                         )
@@ -2260,14 +2268,17 @@ class SpecHelix:
                                         f"Archive '{folder.name}' acceptance_covered does not match the acceptance ids "
                                         "mapped to its re-verified gates."
                                     )
-                archive_entries.append({"folder": folder, "name": folder.name, "manifest": raw})
+                archive_entries.append({
+                    "name": folder.name, "folder": folder, "manifest": raw,
+                    "instant": archived_dt or datetime.min.replace(tzinfo=UTC),
+                })
 
         # Verify that archive transitions form one chain per capability and
         # that the current canonical specs equal the chain's final state.
         prior_state: dict[str, str] = {}
         for entry in sorted(
             archive_entries,
-            key=lambda item: (str(item["manifest"].get("archived_at", "")), item["name"]),
+            key=lambda item: (item["instant"], item["name"]),
         ):
             raw = entry["manifest"]
             folder = entry["folder"]

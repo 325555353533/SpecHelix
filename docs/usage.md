@@ -246,6 +246,8 @@ spechelix check bench-change --fingerprint-mode fast --json
 
 **归档重跑**：`archive` 通过初检后，会删除旧报告并在当前代码树上重跑全部配置门禁（记录 `purpose:"archive"` 的新证据）。若重跑失败/超时/工作区变化或结构化报告不绿，归档被拒且规范字节不变；此时最新证据是失败的，修复后需重新 `prove` 再归档。成功后归档 manifest 写入 `archive_reverification` 记录本次重跑结果与指纹。
 
+归档目录沿用写入机器的本地日期。`archived_at` 与 `archive_reverification.performed_at` 保留该机器的 UTC 偏移（包括 `+00:00`），`doctor` 按时间先后检查能力链。旧版 `Z` 时间戳没有记录写入机器的偏移，目录日期只校验是否在 UTC−12 至 UTC+14 的可能日期内。重验证据的 300 秒校验保持原样。
+
 归档中途失败（如磁盘/写 manifest 错误）时，`archive` 尽力回滚规范与目录并报错；修复后重试。没有 `doctor --repair`；`doctor` 用于检出规范/归档损坏、manifest 字段集/元数据/操作/策略版本与归档 change.json 不一致、`archived_at` 与归档日期、`acceptance_covered` 与 delta/重跑门禁、`evidence_digest` 与 artifact、`archive_reverification` 与归档 evidence/报告、能力哈希链断裂、当前规范偏离最新归档或无归档来源、锁文件，不自动修数据。旧 v0.1 归档（policy_version 1、无 `archive_reverification`）仍兼容校验。
 
 ## 8. CI 与团队使用建议

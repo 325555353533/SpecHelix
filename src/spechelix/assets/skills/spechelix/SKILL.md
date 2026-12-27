@@ -107,6 +107,8 @@ Run all commands from the repository root (or pass `-C <dir>` before the subcomm
 - If a task is blocked, record why in `tasks.md` as a note and leave the checkbox open. Do not fill in evidence manually; do not use `--force` (it does not exist for gates).
 - `light` skips formal design and independent review only, and **only for ADDED requirements** (never MODIFY or REMOVE an existing requirement, even if ACs look identical). It never skips tests, traceability, or archive safety; sensitive capabilities force a higher track.
 
+Archive folders use the writer’s local date. Compare timestamps as instants across time zones. Older `Z` timestamps do not identify the writer’s local offset.
+
 ## Status meanings
 
 `draft` → essential spec artifacts incomplete or invalid; `specified` → design/tasks incomplete; `planned` → tasks ready, none done; `in_progress` → some tasks done; `implemented` → all tasks done, verification incomplete; `verified` → every check passes and archive is allowed.
