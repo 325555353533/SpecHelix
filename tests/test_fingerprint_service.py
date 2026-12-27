@@ -211,6 +211,139 @@ def test_check_fast_retries_when_manifest_changes_during_evaluation(
     assert report.fingerprint["manifest_changed"] is False
 
 
+def _racing_fast_check(
+    svc: SpecHelix,
+    monkeypatch: pytest.MonkeyPatch,
+    change_id: str,
+    on_first_return,
+):
+    svc.new_change(change_id, "Racy source", track="light", capabilities=["auth"], author="Alice")
+    original = fs.FingerprintService.compute
+    calls = [0]
+
+    def racing_compute(self, change_dir, manifest, *, mode="strict"):
+        result = original(self, change_dir, manifest, mode=mode)
+        calls[0] += 1
+        if calls[0] == 1:
+            on_first_return()
+        return result
+
+    monkeypatch.setattr(fs.FingerprintService, "compute", racing_compute)
+    return calls
+
+
+def test_check_fast_retries_when_source_changes_after_compute(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = svc.root / "app.py"
+    app.write_bytes(b"AAAA\n")
+    calls = _racing_fast_check(
+        svc, monkeypatch, "post-source", lambda: app.write_bytes(b"BBBB\n")
+    )
+    report = svc.check("post-source", fingerprint_mode="fast")[0]
+    change_dir = cdir(svc.root, "post-source")
+    expected = compute_fingerprint(svc.root, change_dir, svc.ws.read_manifest(change_dir))
+    assert calls[0] == 2
+    assert report.fingerprint is not None
+    assert report.fingerprint["digest"] == expected.digest
+
+
+def test_check_fast_retries_when_source_file_is_added_after_compute(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _racing_fast_check(
+        svc,
+        monkeypatch,
+        "post-file",
+        lambda: (svc.root / "extra.py").write_bytes(b"extra\n"),
+    )
+    report = svc.check("post-file", fingerprint_mode="fast")[0]
+    change_dir = cdir(svc.root, "post-file")
+    expected = compute_fingerprint(svc.root, change_dir, svc.ws.read_manifest(change_dir))
+    assert calls[0] == 2
+    assert report.fingerprint is not None
+    assert report.fingerprint["digest"] == expected.digest
+    assert report.fingerprint["file_count"] == expected.file_count
+
+
+def test_check_fast_retries_when_proposal_changes_after_compute(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def edit_proposal() -> None:
+        proposal = cdir(svc.root, "post-proposal") / "proposal.md"
+        proposal.write_bytes(proposal.read_bytes() + b"\nchanged after compute\n")
+
+    calls = _racing_fast_check(
+        svc, monkeypatch, "post-proposal", edit_proposal
+    )
+    report = svc.check("post-proposal", fingerprint_mode="fast")[0]
+    change_dir = cdir(svc.root, "post-proposal")
+    assert calls[0] == 2
+    assert report.fingerprint is not None
+    assert report.fingerprint["digest"] == compute_fingerprint(
+        svc.root, change_dir, svc.ws.read_manifest(change_dir)
+    ).digest
+
+
+def test_check_fast_retries_when_manifest_changes_after_compute(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def edit_manifest() -> None:
+        directory = cdir(svc.root, "post-manifest")
+        manifest = svc.ws.read_manifest(directory)
+        svc.ws.write_manifest(directory, replace(manifest, title="New title"))
+
+    calls = _racing_fast_check(
+        svc, monkeypatch, "post-manifest", edit_manifest
+    )
+    report = svc.check("post-manifest", fingerprint_mode="fast")[0]
+    change_dir = cdir(svc.root, "post-manifest")
+    assert calls[0] == 2
+    assert report.title == "New title"
+    assert report.fingerprint is not None
+    assert report.fingerprint["digest"] == compute_fingerprint(
+        svc.root, change_dir, svc.ws.read_manifest(change_dir)
+    ).digest
+
+
+def test_check_fast_fails_after_one_retry_when_source_keeps_changing(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc.new_change("always-racing", "Always racy", track="light", capabilities=["auth"], author="Alice")
+    calls = [0]
+    original = fs.FingerprintService.compute
+
+    def racing_compute(self, change_dir, manifest, *, mode="strict"):
+        result = original(self, change_dir, manifest, mode=mode)
+        calls[0] += 1
+        (svc.root / "app.py").write_bytes(f"value-{calls[0]}\n".encode("ascii"))
+        return result
+
+    monkeypatch.setattr(fs.FingerprintService, "compute", racing_compute)
+    with pytest.raises(SourceUnstableError, match="after one retry"):
+        svc.check("always-racing", fingerprint_mode="fast")
+    assert calls[0] == 2
+
+
+def test_check_fast_retries_when_active_change_set_changes(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    added = [False]
+
+    def add_late_change() -> None:
+        if not added[0]:
+            added[0] = True
+            svc.new_change("late-change", "Late", track="light", capabilities=["auth"], author="Alice")
+
+    calls = _racing_fast_check(
+        svc, monkeypatch, "main-change", add_late_change
+    )
+    reports = svc.check(fingerprint_mode="fast")
+    assert {report.id for report in reports} == {"main-change", "late-change"}
+    assert all(report.fingerprint is not None for report in reports)
+    assert calls[0] == 3
+
+
 @pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_fast_path_does_not_depend_on_persistent_source_index(
     svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
