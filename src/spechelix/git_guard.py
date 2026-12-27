@@ -106,6 +106,11 @@ def _run(root: Path, args: list[str]) -> subprocess.CompletedProcess[bytes] | No
         return None
 
 
+def _configured_path(root: Path, value: str) -> Path:
+    expanded = Path(os.path.expanduser(value))
+    return expanded if expanded.is_absolute() else root / expanded
+
+
 def _rev_parse(
     root: Path,
 ) -> tuple[dict[str, str] | None, str | None]:
@@ -205,20 +210,38 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
     invalidate: set[Path] = set()
     external: set[Path] = set()
 
+    homes: list[Path] = []
+    for raw_home in (
+        os.environ.get("HOME"),
+        os.environ.get("USERPROFILE"),
+        os.fspath(Path.home()),
+    ):
+        if raw_home:
+            candidate_home = Path(raw_home)
+            if candidate_home not in homes:
+                homes.append(candidate_home)
+    xdg_env = os.environ.get("XDG_CONFIG_HOME")
+    xdg_roots = (
+        [Path(xdg_env)]
+        if xdg_env
+        else [home / ".config" for home in homes]
+    )
+
     global_candidates: list[Path] = []
     global_env = os.environ.get("GIT_CONFIG_GLOBAL")
     if global_env:
         if os.fspath(global_env) not in {os.devnull, "nul", "/dev/null"}:
-            global_candidates.append(Path(global_env))
+            global_candidates.append(_configured_path(root, global_env))
     else:
-        home = Path(os.environ.get("USERPROFILE") or os.environ.get("HOME") or Path.home())
-        xdg = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
-        global_candidates.extend((home / ".gitconfig", xdg / "git" / "config"))
+        for home in homes:
+            global_candidates.append(home / ".gitconfig")
+        for xdg in xdg_roots:
+            global_candidates.append(xdg / "git" / "config")
 
     system_candidates: list[Path] = []
     system_env = os.environ.get("GIT_CONFIG_SYSTEM")
     if system_env and os.fspath(system_env) not in {os.devnull, "nul", "/dev/null"}:
-        system_candidates.append(Path(system_env))
+        system_candidates.append(_configured_path(root, system_env))
     elif not os.environ.get("GIT_CONFIG_NOSYSTEM"):
         if os.name == "nt":
             system_candidates.append(Path("C:/Program Files/Git/etc/gitconfig"))
@@ -238,12 +261,9 @@ def capture_git_guard(root: Path | str) -> tuple[GitGuard | None, str | None]:
             return None, error
         external.update(outside)
         invalidate.update(inside)
-        default_ignore = Path(
-            os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-        ) / "git" / "ignore"
         default_ignore_candidates = {
-            default_ignore,
-            Path.home() / ".config" / "git" / "ignore",
+            *(xdg / "git" / "ignore" for xdg in xdg_roots),
+            *(home / ".config" / "git" / "ignore" for home in homes),
         }
         for candidate in default_ignore_candidates:
             try:

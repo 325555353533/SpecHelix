@@ -652,6 +652,14 @@ class FingerprintService:
                     result_reason = "cache-not-published"
             elif (
                 requested_mode == "fast"
+                and mirror is not None
+                and not mirror.trusted
+                and writer_error is not None
+                and result_reason in {None, "cache-cold"}
+            ):
+                result_reason = writer_error
+            elif (
+                requested_mode == "fast"
                 and reason in {None, "cache-cold"}
                 and observed_instability is not None
             ):

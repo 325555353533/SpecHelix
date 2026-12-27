@@ -800,6 +800,80 @@ def test_xdg_default_ignore_creation_invalidates_mirror(
 
 
 @pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_git_default_ignore_uses_home_when_home_differs_from_userprofile(
+    svc: SpecHelix,
+    index_git_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root = svc.root
+    gf.init_git(root)
+    (root / "app.py").write_bytes(b"a\n")
+    home = tmp_path / "home-git"
+    profile = tmp_path / "home-profile"
+    home.mkdir()
+    profile.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(profile))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    svc.new_change("home-ignore", "Home ignore", track="light", capabilities=["auth"], author="Alice")
+    change_dir = cdir(root, "home-ignore")
+    manifest = svc.ws.read_manifest(change_dir)
+    events = fs.UsnJournalEventSource(root)
+    service = fs.FingerprintService(root, events=events)
+    try:
+        service.compute(change_dir, manifest, mode="fast")
+        assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
+        (home / ".config" / "git").mkdir(parents=True)
+        (home / ".config" / "git" / "ignore").write_bytes(b"app.py\n")
+        changed = service.compute(change_dir, manifest, mode="fast")
+        assert changed.effective_mode == "strict"
+        assert changed.fallback_reason == "git-inputs-changed"
+        strict = compute_fingerprint(root, change_dir, manifest)
+        assert changed.digest == strict.digest
+        assert changed.file_count == strict.file_count
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_relative_git_config_global_is_resolved_against_repository(
+    svc: SpecHelix,
+    index_git_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root = svc.root
+    gf.init_git(root)
+    (root / "app.py").write_bytes(b"a\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "../global.cfg")
+    config_path = root.parent / "global.cfg"
+    config_path.unlink(missing_ok=True)
+    external = tmp_path / "relative-ignore"
+    external.write_bytes(b"app.py\n")
+    svc.new_change("relative-global", "Relative global", track="light", capabilities=["auth"], author="Alice")
+    change_dir = cdir(root, "relative-global")
+    manifest = svc.ws.read_manifest(change_dir)
+    events = fs.UsnJournalEventSource(root)
+    service = fs.FingerprintService(root, events=events)
+    try:
+        service.compute(change_dir, manifest, mode="fast")
+        assert service.compute(change_dir, manifest, mode="fast").effective_mode == "fast"
+        config_path.write_text(
+            "[core]\n excludesFile = " + external.as_posix() + "\n",
+            encoding="utf-8",
+        )
+        changed = service.compute(change_dir, manifest, mode="fast")
+        assert changed.effective_mode == "strict"
+        assert changed.fallback_reason == "git-inputs-changed"
+        strict = compute_fingerprint(root, change_dir, manifest)
+        assert changed.digest == strict.digest
+        assert changed.file_count == strict.file_count
+    finally:
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_missing_git_include_disables_fast_before_target_appears(
     svc: SpecHelix, index_git_env: None, tmp_path: Path
 ) -> None:
