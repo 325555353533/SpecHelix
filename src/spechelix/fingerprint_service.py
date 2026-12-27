@@ -334,7 +334,7 @@ class FingerprintService:
     ) -> str | None:
         if identities is None:
             return "identity-map-unavailable"
-        audit = getattr(self.events, "unclosed_source_paths", None)
+        audit = getattr(self.events, "written_source_paths", None)
         if callable(audit):
             unclosed, error = audit(identities)
             if error is not None:

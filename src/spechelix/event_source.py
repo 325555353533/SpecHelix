@@ -440,10 +440,10 @@ class UsnJournalEventSource:
         self._handle = None
         self._closed = True
 
-    def unclosed_source_paths(
+    def written_source_paths(
         self, identities: EventIdentityMap
     ) -> tuple[tuple[str, ...] | None, str | None]:
-        """Return source paths whose last retained USN write lacks CLOSE.
+        """Return source paths with any write record in the retained USN window.
 
         Only the retained journal window is audited.  Files with no record in
         that window are left to the regular first-write/close event handling;
@@ -461,7 +461,7 @@ class UsnJournalEventSource:
             return None, "watcher-unavailable"
         buffer = kernel.ctypes.create_string_buffer(262144)
         cursor = first_usn
-        last_reason: dict[int, int] = {}
+        written_ids: set[int] = set()
         target_ids = set(identities.files)
         while cursor < next_usn:
             data_in = kernel.ReadJournalData(
@@ -503,17 +503,18 @@ class UsnJournalEventSource:
                 else:
                     return None, "usn-record-unsupported"
                 if file_id in target_ids:
-                    last_reason[file_id] = struct.unpack_from(
+                    reason = struct.unpack_from(
                         "<I", data, reason_offset
                     )[0]
+                    if reason & _WRITE_REASONS:
+                        written_ids.add(file_id)
                 offset += length
             if next_cursor <= cursor:
                 return None, "usn-no-progress"
             cursor = next_cursor
         paths: set[str] = set()
-        for file_id, reason in last_reason.items():
-            if (reason & _WRITE_REASONS) and not (reason & _USN_REASON_CLOSE):
-                paths.update(identities.files[file_id])
+        for file_id in written_ids:
+            paths.update(identities.files[file_id])
         return tuple(sorted(paths)), None
 
     def __del__(self) -> None:

@@ -705,6 +705,45 @@ def test_real_usn_preopen_writer_is_not_reused_until_closed(svc: SpecHelix) -> N
 
 
 @pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
+def test_real_usn_multiple_write_handles_stay_strict_after_one_closes(
+    svc: SpecHelix,
+) -> None:
+    change_dir, manifest = _setup(svc)
+    source = svc.root / "app.py"
+    source.write_bytes(b"AAAA\n")
+    events = fs.UsnJournalEventSource(svc.root)
+    service = fs.FingerprintService(svc.root, events=events)
+    first = source.open("r+b", buffering=0)
+    second = source.open("r+b", buffering=0)
+    try:
+        first.write(b"AAAA")
+        os.fsync(first.fileno())
+        second.seek(0)
+        second.write(b"BBBB")
+        os.fsync(second.fileno())
+        first.close()
+        cold = service.compute(change_dir, manifest, mode="fast")
+        assert cold.effective_mode == "strict"
+        while_open = service.compute(change_dir, manifest, mode="fast")
+        assert while_open.effective_mode == "strict"
+        assert while_open.digest == compute_fingerprint(
+            svc.root, change_dir, manifest
+        ).digest
+        second.close()
+        after = service.compute(change_dir, manifest, mode="fast")
+        assert after.effective_mode == "fast"
+        assert after.digest == compute_fingerprint(
+            svc.root, change_dir, manifest
+        ).digest
+    finally:
+        if not first.closed:
+            first.close()
+        if not second.closed:
+            second.close()
+        service.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_real_usn_hardlink_written_through_ignored_alias_falls_back(
     svc: SpecHelix,
 ) -> None:

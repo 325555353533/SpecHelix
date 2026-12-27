@@ -190,7 +190,7 @@ spechelix check bench-change --fingerprint-mode fast --json
 - `FingerprintService` / `FingerprintResult` 位于 `spechelix.fingerprint_service`。结果保留旧的 `digest`、`code_digest`、`file_count`、`track`、`git` 字段，并标明 `requested_mode`、`effective_mode`、`hit_source`、`fallback_reason`、`watcher_instance`、`watcher_generation`、`watcher_continuous`、`rehashed_files`、`git_audit_stale`、`git_audit_collected_at`、`source_collected_at`、`manifest_changed`、`binding_changed`。快速命中复用旧 Git 审计时 `git_audit_stale=true`，正式证明与评审仍重新获取真实审计信息。
 - JSON 中只有显式 fast 才在顶层增加 `fingerprint_mode:"fast"`，并在每个变更下增加 `fingerprint` 诊断对象；默认/显式 strict 不增加这些字段，旧输出字段不变。
 - 当前可信事件后端是 **Windows 本地固定卷的 NTFS USN 变更日志**（`FSCTL_QUERY_USN_JOURNAL` + 未提权 `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL`）。`NextUsn` 作为内核有序同步点；普通内容写入只重哈希快照中已知的普通文件并严格按 v2 `path + NUL + 文件摘要 + NUL` 顺序重放。静态命中不运行 Git 子进程，也不遍历/stat 全部源文件。
-- 镜像建立时审计保留的 USN 日志窗口：最后写记录缺少 `CLOSE` 的源路径必须再做一次“拒绝写共享”探测，仍存在活动写句柄则禁止快速复用；普通关闭写入即 `CLOSE` 记录稍晚到达时，对开放候选做同样探测后按当前字节重哈希。存在活动写句柄、未闭合写入或无法完成审计时严格回退。保留日志窗口之外的旧写句柄无法仅凭 USN 证明，属于未验证边界。
+- 镜像建立时审计保留的 USN 日志窗口：窗口内出现过写记录的源路径必须再做一次“拒绝写共享”探测，以覆盖多写句柄中“已关闭一个但仍有活动句柄”的情况；仍存在活动写句柄则禁止快速复用。普通关闭写入即 `CLOSE` 记录稍晚到达时，对开放候选做同样探测后按当前字节重哈希。存在活动写句柄、未闭合写入或无法完成审计时严格回退。保留日志窗口之外的旧写句柄无法仅凭 USN 证明，属于未验证边界。
 - 新增、删除、重命名、硬链接/重解析点、目录变化、`.gitignore`/自定义索引/外部 Git 配置或忽略文件变化（含 XDG `git/ignore` 默认忽略文件）、journal 回卷/读取错误、watcher 关闭、并发写入或根身份变化，都会带原因严格回退。非 Windows、网络盘、非 NTFS、链接越界、外置 Git 元数据或 Git 配置 includes 等无法证明覆盖的输入也会回退；不会以“队列为空”或“等了一会儿”放行旧摘要。
 - `fast` 是进程内镜像：同一 Python 进程/同一 `SpecHelix` 实例重复调用可命中；每次新 CLI 进程没有先前镜像，因此首次显式 fast 会以 `cache-cold` 严格回退并在本次进程内预热。实测与回退率见 PR-05 性能报告，不把 CLI 冷进程伪装成热命中。
 
