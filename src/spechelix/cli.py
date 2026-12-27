@@ -196,10 +196,14 @@ def _cmd_check(args: argparse.Namespace) -> int:
     service = _load(args)
     fingerprint_mode = requested_mode or "strict"
     reports = service.check(args.change_id, fingerprint_mode=fingerprint_mode)
-    if args.strict:
-        ok = all(not report.errors and not report.warnings for report in reports)
-    else:
-        ok = all(not report.errors for report in reports)
+    ok = all(not report.errors and not (args.strict and report.warnings) for report in reports)
+    # Strict mode can fail an otherwise verified change. Keep its archive eligibility
+    # intact, but replace the normal success advice for this invocation.
+    strict_steps = {
+        report.id: [f"Resolve the warnings, then rerun: spechelix check {report.id} --strict"]
+        for report in reports
+        if args.strict and report.verified and report.warnings
+    }
     payload = {
         "ok": ok,
         "strict": bool(args.strict),
@@ -208,6 +212,9 @@ def _cmd_check(args: argparse.Namespace) -> int:
     if fingerprint_mode == "fast":
         payload["fingerprint_mode"] = "fast"
     if args.json:
+        for change in payload["changes"]:
+            if change["id"] in strict_steps:
+                change["next_steps"] = strict_steps[change["id"]]
         _emit_json(payload)
         return 0 if ok else 1
     if not reports:
@@ -216,7 +223,12 @@ def _cmd_check(args: argparse.Namespace) -> int:
     for index, report in enumerate(reports):
         if index:
             print()
-        if report.verified:
+        if report.id in strict_steps:
+            print(
+                f"[FAIL] {report.id} [{report.track}] phase={report.phase} - "
+                "warnings fail the --strict check"
+            )
+        elif report.verified:
             print(
                 f"[OK] {report.id} [{report.track}] phase={report.phase} - "
                 "every gate and required review is satisfied"
@@ -234,9 +246,10 @@ def _cmd_check(args: argparse.Namespace) -> int:
                 f"full_read_files={fingerprint.get('full_read_files', 0)}"
             )
         _print_report_issues(report)
-        if report.next_steps and not report.verified:
+        steps = strict_steps.get(report.id) if report.verified else report.next_steps
+        if steps:
             print("  Next:")
-            _print_steps(report.next_steps, limit=8)
+            _print_steps(steps, limit=8)
     return 0 if ok else 1
 
 
