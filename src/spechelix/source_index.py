@@ -301,17 +301,35 @@ def _validate_schema(connection: sqlite3.Connection) -> None:
             )
 
 
-def _initialize_schema(connection: sqlite3.Connection) -> None:
-    """Create both tables and set user_version in one durable transaction."""
+def _initialize_schema(connection: sqlite3.Connection) -> bool:
+    """Recheck under the write lock and initialize in one durable transaction.
+
+    Returns False when a concurrent opener already initialized the database.
+    """
 
     connection.execute("PRAGMA journal_mode = WAL")
     connection.execute("BEGIN IMMEDIATE")
     try:
+        version_row = connection.execute("PRAGMA user_version").fetchone()
+        version = int(version_row[0]) if version_row is not None else 0
+        if version == INDEX_SCHEMA_VERSION:
+            connection.execute("COMMIT")
+            return False
+        if version != 0:
+            raise IndexUnavailable("index-schema-version", f"database user_version={version}")
+        tables = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+        if tables:
+            raise IndexUnavailable(
+                "index-schema-version", "existing tables but pragma user_version is 0"
+            )
         for statement in _SCHEMA_SQL.split(";"):
             if statement.strip():
                 connection.execute(statement)
         connection.execute(f"PRAGMA user_version = {INDEX_SCHEMA_VERSION}")
         connection.execute("COMMIT")
+        return True
     except BaseException:
         with suppress(sqlite3.Error):
             connection.execute("ROLLBACK")
@@ -476,6 +494,18 @@ def _git_dir(git_root: str | None) -> Path | None:
     return None
 
 
+def _git_metadata_dir(context: Path, git_root: str | None) -> Path | None:
+    result = _run_git(context, ["rev-parse", "--absolute-git-dir"])
+    if result is not None and result.returncode == 0 and result.stdout:
+        text = result.stdout.rstrip(b"\r\n").decode("utf-8", errors="surrogateescape")
+        if text:
+            try:
+                return Path(text).resolve()
+            except (OSError, ValueError):
+                pass
+    return _git_dir(git_root)
+
+
 def _git_common_dir(git_dir: Path | None) -> Path | None:
     if git_dir is None:
         return None
@@ -492,6 +522,25 @@ def _git_common_dir(git_dir: Path | None) -> Path | None:
         return None
 
 
+def _is_directory_link(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        isjunction = getattr(os.path, "isjunction", None)
+        return bool(isjunction(path)) if isjunction is not None else False
+    except OSError:
+        return True
+
+
+def _is_git_ignored_directory(context: Path, child: Path) -> bool:
+    try:
+        relative = child.relative_to(context).as_posix()
+    except ValueError:
+        return False
+    result = _run_git(context, ["check-ignore", "--no-index", "-q", "--", relative])
+    return result is not None and result.returncode == 0
+
+
 def _git_ignore_token(
     git_root: str | None, snapshot: SourceSnapshot | None = None
 ) -> str | None:
@@ -501,7 +550,7 @@ def _git_ignore_token(
     snapshot_root = snapshot.root if snapshot is not None else root
     digest = hashlib.sha256()
     seen = False
-    git_dir = _git_dir(git_root)
+    git_dir = _git_metadata_dir(snapshot_root, git_root)
     common_dir = _git_common_dir(git_dir)
     candidates: dict[str, tuple[Path, str]] = {}
 
@@ -524,12 +573,32 @@ def _git_ignore_token(
             break
         directories.add(directory)
         directory = directory.parent
-    if snapshot is not None:
-        for relative_path in snapshot.paths:
-            parent = (snapshot_root / relative_path).parent
-            while parent != snapshot_root.parent and parent.parent != parent:
-                directories.add(parent)
-                parent = parent.parent
+    pending = [snapshot_root]
+    while pending:
+        current = pending.pop()
+        try:
+            child_entries = list(os.scandir(current))
+        except (OSError, ValueError):
+            continue
+        for entry in child_entries:
+            try:
+                is_directory = entry.is_dir()
+            except OSError:
+                continue
+            if not is_directory:
+                continue
+            name = entry.name
+            if name == ".git":
+                continue
+            if current == snapshot_root and name == ".spechelix":
+                continue
+            child = Path(entry.path)
+            if child in directories or _is_directory_link(child):
+                continue
+            if _is_git_ignored_directory(snapshot_root, child):
+                continue
+            directories.add(child)
+            pending.append(child)
     for item in sorted(directories, key=lambda path: (len(path.parts), str(path))):
         try:
             entries = list(os.scandir(item))
@@ -581,6 +650,8 @@ def _validated_database_path(identity: WorkspaceIdentity, path: Path) -> Path:
         identity.git_root is not None and _is_windows_namespaced(identity.git_root)
     ):
         raise IndexUnavailable("unsafe-index-path", "workspace uses a Windows namespace path")
+    if identity.git_probe_uncertain:
+        raise IndexUnavailable("unsafe-index-path", "Git worktree boundary is uncertain")
     if _is_windows_namespaced(path):
         raise IndexUnavailable("unsafe-index-path", "Windows namespace path is not allowed")
     try:
@@ -668,7 +739,7 @@ def _state_for_epoch(
     previous = previous or {}
     git_head = snapshot.git_context.head
     git_generation = _next_git_generation(previous, snapshot)
-    git_dir = _git_dir(identity.git_root)
+    git_dir = _git_metadata_dir(snapshot.root, identity.git_root)
     return {
         "workspace_id": identity.workspace_id,
         "canonical_root": identity.canonical_root,
@@ -735,14 +806,8 @@ class SourceIndex:
             if version not in (0, INDEX_SCHEMA_VERSION):
                 raise IndexUnavailable("index-schema-version", f"database user_version={version}")
             if version == 0:
-                tables = connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'"
-                ).fetchall()
-                if tables:
-                    raise IndexUnavailable(
-                        "index-schema-version", "existing tables but pragma user_version is 0"
-                    )
                 _initialize_schema(connection)
+                _validate_schema(connection)
             else:
                 _validate_schema(connection)
                 mode_row = connection.execute("PRAGMA journal_mode").fetchone()
@@ -1117,6 +1182,9 @@ def _remove_rebuild_files(path: Path) -> None:
 
 def _publish_rebuild_pointer(default: Path, candidate: Path) -> None:
     pointer = index_current_pointer_path(default)
+    expected = _REBUILD_POINTER_EXPECTATIONS.get(str(pointer))
+    if expected is not None and _pointer_state(pointer) != expected:
+        raise IndexUnavailable("rebuild-conflict", "index pointer changed before publish")
     temporary = pointer.with_name(
         pointer.name + f".{os.getpid()}.{uuid.uuid4().hex}.tmp"
     )
@@ -1130,6 +1198,18 @@ def _publish_rebuild_pointer(default: Path, candidate: Path) -> None:
         with suppress(OSError):
             temporary.unlink(missing_ok=True)
         raise IndexUnavailable("rebuild-publish-failed", str(exc)) from exc
+
+
+def _pointer_state(pointer: Path) -> tuple[str, bytes]:
+    try:
+        return ("file", pointer.read_bytes())
+    except FileNotFoundError:
+        return ("missing", b"")
+    except OSError:
+        return ("unreadable", b"")
+
+
+_REBUILD_POINTER_EXPECTATIONS: dict[str, tuple[str, bytes]] = {}
 
 
 def rebuild_source_index(
@@ -1153,6 +1233,8 @@ def rebuild_source_index(
     candidate = default.with_name(
         default.name[:-len(".sqlite3")] + f".rebuild-{uuid.uuid4().hex}.sqlite3"
     )
+    pointer = index_current_pointer_path(default)
+    before_pointer = _pointer_state(pointer)
     try:
         with SourceIndex.open(identity, candidate, busy_timeout_ms=busy_timeout_ms) as index:
             outcome = index.shadow_sync(root_path)
@@ -1167,7 +1249,17 @@ def rebuild_source_index(
     except BaseException:
         _remove_rebuild_files(candidate)
         raise
-    _publish_rebuild_pointer(default, candidate)
+    if _pointer_state(pointer) != before_pointer:
+        _remove_rebuild_files(candidate)
+        raise IndexUnavailable("rebuild-conflict", "index pointer changed during rebuild")
+    _REBUILD_POINTER_EXPECTATIONS[str(pointer)] = before_pointer
+    try:
+        _publish_rebuild_pointer(default, candidate)
+    except BaseException:
+        _remove_rebuild_files(candidate)
+        raise
+    finally:
+        _REBUILD_POINTER_EXPECTATIONS.pop(str(pointer), None)
     return outcome
 
 

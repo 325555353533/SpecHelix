@@ -50,9 +50,8 @@ def _fresh_outside_cache():
 def _explicit_test_git_boundary(tmp_path: Path) -> Path:
     """Do not let the host's outer repository decide each test's git_root."""
 
-    boundary = tmp_path / ".git"
-    boundary.mkdir(exist_ok=True)
-    return boundary
+    gf.init_git(tmp_path)
+    return tmp_path
 
 
 def _index_for(root: Path, cache: Path) -> SourceIndex:
@@ -544,7 +543,7 @@ def test_final_database_path_cannot_enter_source_tree(
     root = tmp_path / "source-index"
     root.mkdir()
     _write(root, "a.py", "x\n")
-    monkeypatch.setattr(wi, "_find_git_root", lambda path: None)
+    monkeypatch.setattr(wi, "_git_boundary", lambda path: (None, False))
     identity = wi.compute_workspace_identity(root)
     assert wi.safe_cache_dir(root, cache_dir=tmp_path) == tmp_path.resolve()
     assert wi.index_database_path(identity, root=root, cache_dir=tmp_path) is None
@@ -1138,7 +1137,7 @@ def test_nul_git_metadata_does_not_escape_shadow(tmp_path: Path) -> None:
     (root / ".git").write_bytes(b"gitdir: x\x00x\n")
     assert si._git_dir(str(root)) is None
     result = run_shadow(root, cache_dir=_CACHE_PARENT)
-    assert result.outcome is not None
+    assert result.outcome is None and result.fallback_reason == "cache-path-unavailable"
     assert result.code_digest == collect_source(root).code_digest
 
     commondir_root = tmp_path / "commondir-repo"
@@ -1196,7 +1195,7 @@ def test_missing_git_root_key_rejected_for_no_git_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with monkeypatch.context() as m:
-        m.setattr(wi, "_find_git_root", lambda path: None)
+        m.setattr(wi, "_git_boundary", lambda path: (None, False))
         root = tmp_path / "repo"
         root.mkdir()
         _write(root, "a.py", "a\n")
@@ -1395,7 +1394,12 @@ def test_git_ignore_token_without_snapshot_handles_missing_files(
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "empty-home"))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "no-global-config"))
-    assert si._git_ignore_token(str(root)) is None
+    subprocess.run(
+        ["git", "-C", str(root), "config", "--unset", "core.excludesFile"],
+        check=False,
+        capture_output=True,
+    )
+    assert si._git_ignore_token(str(root)) is not None
     assert si._path_from_db(b"a.py") == "a.py"
 
 
@@ -1475,6 +1479,7 @@ def test_core_worktree_boundary_blocks_cache_inside_actual_worktree(tmp_path: Pa
     assert Path(top).samefile(repo)
     identity = wi.compute_workspace_identity(pkg)
     assert identity.git_root is not None and Path(identity.git_root).samefile(repo)
+    assert si._git_metadata_dir(pkg, identity.git_root) == (pkg / ".git").resolve()
     cache = repo / "cache"
     assert wi.safe_cache_dir(pkg, cache_dir=cache) is None
     assert wi.index_database_path(identity, root=pkg, cache_dir=cache) is None
@@ -1542,6 +1547,12 @@ def test_junction_in_ignored_directory_is_not_scanned(tmp_path: Path) -> None:
     )
     if created.returncode != 0:
         pytest.skip("cannot create a junction on this host")
+    (outside / "forced.py").write_text("A", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(root), "add", "-f", "build/vendor/forced.py"],
+        check=True,
+        capture_output=True,
+    )
     first = run_shadow(root, cache_dir=_CACHE_PARENT)
     assert first.outcome is not None and first.equal is True and first.outcome.epoch == 1
     rule = outside / ".gitignore"
@@ -1554,7 +1565,7 @@ def test_junction_in_ignored_directory_is_not_scanned(tmp_path: Path) -> None:
     third = run_shadow(root, cache_dir=_CACHE_PARENT)
     assert third.outcome is not None and third.equal is True
     assert third.outcome.epoch == first.outcome.epoch
-    assert collect_source(root).paths == (".gitignore", "a.py")
+    assert collect_source(root).paths == (".gitignore", "a.py", "build/vendor/forced.py")
 
 
 def test_interrupted_old_initialization_rebuilds_as_usable_index(tmp_path: Path) -> None:
@@ -1595,6 +1606,11 @@ def test_default_global_git_ignore_sources_affect_identity(
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "empty-global"))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    subprocess.run(
+        ["git", "-C", str(root), "config", "--unset", "core.excludesFile"],
+        check=False,
+        capture_output=True,
+    )
     snapshot = SimpleNamespace(root=root, paths=("a.py",))
     xdg_rule = home / "xdg" / "git" / "ignore"
     xdg_rule.write_text("*.txt\n", encoding="utf-8")
@@ -1612,7 +1628,7 @@ def test_default_global_git_ignore_sources_affect_identity(
     assert third is not None and fourth is not None and third != fourth
 
 
-def test_pointer_path_and_invalid_pointer_fall_back_to_default(tmp_path: Path) -> None:
+def test_pointer_path_and_invalid_pointer_are_rejected(tmp_path: Path) -> None:
     assert wi.index_current_pointer_path(Path("abc.db")) == Path("abc.db.current")
     root = tmp_path / "repo"
     root.mkdir()
@@ -1622,9 +1638,16 @@ def test_pointer_path_and_invalid_pointer_fall_back_to_default(tmp_path: Path) -
     assert database is not None
     pointer = wi.index_current_pointer_path(database)
     pointer.write_text("missing.sqlite3", encoding="utf-8")
-    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) == database
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
     pointer.write_text("bad\x00.sqlite3", encoding="utf-8")
-    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) == database
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
+    pointer.write_text(database.name, encoding="utf-8")
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
+    other = database.parent / "notes.txt"
+    other.write_bytes(b"")
+    pointer.write_text(other.name, encoding="utf-8")
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
+    assert other.read_bytes() == b""
 
 
 def test_index_database_path_rejects_namespaced_or_unresolvable_identity(tmp_path: Path) -> None:
@@ -1748,3 +1771,125 @@ def test_sqlite_connect_error_becomes_database_open_failed(
         m.setattr(si.sqlite3, "connect", fail_connect)
         with pytest.raises(IndexUnavailable, match="database-open-failed"):
             _index_for(root, _CACHE_PARENT)
+
+
+def test_git_probe_uncertainty_disables_persistence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    monkeypatch.setattr(wi, "_run_git", lambda *args, **kwargs: None)
+    identity = wi.compute_workspace_identity(root)
+    assert identity.git_probe_uncertain is True
+    assert wi.safe_cache_dir(root, cache_dir=_CACHE_PARENT) is None
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
+    result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is None and result.fallback_reason == "cache-path-unavailable"
+    with pytest.raises(IndexUnavailable, match="uncertain"):
+        SourceIndex.open(identity, _CACHE_PARENT / "not-a-db.sqlite3")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows read-only pointer semantics")
+def test_readonly_pointer_rebuild_failures_do_not_accumulate_candidates(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    first = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert first.outcome is not None and first.equal is True
+    identity = wi.compute_workspace_identity(root)
+    default = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert default is not None
+    default.write_bytes(b"broken 1")
+    recovered = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert recovered.outcome is not None and recovered.equal is True
+    current = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert current is not None and current != default
+    current.write_bytes(b"broken 2")
+    pointer = wi.index_current_pointer_path(default)
+    original_mode = pointer.stat().st_mode
+    pointer.chmod(stat_module.S_IREAD)
+    try:
+        for _ in range(2):
+            failed = run_shadow(root, cache_dir=_CACHE_PARENT)
+            assert failed.outcome is None
+            assert failed.fallback_reason == "rebuild-publish-failed"
+            assert [
+                path
+                for path in default.parent.glob(
+                    f"{identity.workspace_id}.v*.rebuild-*.sqlite3"
+                )
+                if path != current
+            ] == []
+    finally:
+        pointer.chmod(original_mode)
+    repaired = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert repaired.outcome is not None and repaired.equal is True
+
+
+def test_rebuild_conflict_does_not_overwrite_changed_pointer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    first = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert first.outcome is not None
+    identity = wi.compute_workspace_identity(root)
+    default = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert default is not None
+    default.write_bytes(b"broken database")
+    pointer = wi.index_current_pointer_path(default)
+    original_publish = si._publish_rebuild_pointer
+
+    def pause_then_publish(default_path: Path, candidate: Path) -> None:
+        pointer.write_text("changed-during-build", encoding="utf-8")
+        original_publish(default_path, candidate)
+
+    with monkeypatch.context() as m:
+        m.setattr(si, "_publish_rebuild_pointer", pause_then_publish)
+        result = run_shadow(root, cache_dir=_CACHE_PARENT)
+    assert result.outcome is None and result.fallback_reason == "rebuild-conflict"
+    assert pointer.read_text(encoding="utf-8") == "changed-during-build"
+    assert list(default.parent.glob(f"{identity.workspace_id}.v*.rebuild-*.sqlite3")) == []
+
+
+def test_hidden_nested_gitignore_found_without_visible_subdir_files(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    gf.init_git(root)
+    _write(root, "a.py", "a\n")
+    (root / ".git" / "info" / "exclude").write_text(".gitignore\n", encoding="utf-8")
+    sub = root / "sub"
+    sub.mkdir()
+    (sub / "one.txt").write_text("one\n", encoding="utf-8")
+    rule = sub / ".gitignore"
+    rule.write_text("*.txt\n", encoding="utf-8")
+    snapshot = SimpleNamespace(root=root, paths=("a.py",))
+    first = si._git_ignore_token(str(root), snapshot)
+    rule.write_text("one.txt\n", encoding="utf-8")
+    second = si._git_ignore_token(str(root), snapshot)
+    assert first is not None and second is not None and first != second
+
+
+def test_pointer_invalid_bytes_size_directory_and_dangling_candidate(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write(root, "a.py", "a\n")
+    identity = wi.compute_workspace_identity(root)
+    database = wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT)
+    assert database is not None
+    pointer = wi.index_current_pointer_path(database)
+    pointer.write_bytes(b"\xff")
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
+    pointer.write_bytes(b"x" * 5000)
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
+    pointer.unlink()
+    pointer.mkdir()
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
+    pointer.rmdir()
+    dangling = f"{identity.workspace_id}.v{si.INDEX_SCHEMA_VERSION}.rebuild-{'a' * 32}.sqlite3"
+    pointer.write_text(dangling, encoding="utf-8")
+    assert wi.index_database_path(identity, root=root, cache_dir=_CACHE_PARENT) is None
