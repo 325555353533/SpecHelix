@@ -64,4 +64,4 @@ spechelix archive my-change
 
 ## 许可
 
-提交贡献即表示你同意以 MIT License 发布你的贡献；不要引入与 MIT 不兼容或来源不明的第三方文本/代码。引用上游机制时在 `docs/compatibility.md` 与 `THIRD_PARTY_NOTICES.md` 更新归属。
+提交贡献即表示你同意以 [SpecHelix No-Claude Non-Commercial License 1.0](LICENSE) 发布你的贡献；不要引入与该许可不兼容或来源不明的第三方文本/代码。引用上游机制时在 `docs/compatibility.md` 与 `THIRD_PARTY_NOTICES.md` 更新归属。

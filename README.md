@@ -10,6 +10,8 @@ SpecHelix 是一套面向 AI 时代的**规格驱动开发（SDD）框架**：�
 
 **开发进度：v0.5.0 进行中**（PR-01～PR-04 已完成并通过本机独立复验；PR-05 正确性收口已完成并通过独立复核，G2 性能目标未达标；PR-06～PR-14 待实施）。**v0.5.0 尚未发布。**
 
+**许可：自本版本起采用 [SpecHelix No-Claude Non-Commercial License 1.0](LICENSE)：仅允许非商业使用，禁止 Anthropic / Claude 使用（见 [No Claude 声明](NO-CLAUDE.md)）。截至 commit 206deb8（2026-12-27）的历史副本仍为 [MIT License](LICENSE-MIT)。**
+
 ## 我们的目标
 
 我们想做的不是又一个只给专家看的提示词包，而是**让不懂规格、证据和复杂流程的人，也能在 AI 的帮助下写出规范、可验证、可维护的代码**。
@@ -175,4 +177,6 @@ spechelix/
 
 ## License
 
-MIT © 2026 SpecHelix Team。上游项目名称与思想归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Copyright © 2026 SpecHelix Team · [SpecHelix No-Claude Non-Commercial License 1.0](LICENSE)（**禁止商业使用**；不向 Anthropic / Claude 授予任何权利，见 [No Claude 声明](NO-CLAUDE.md)）。
+
+截至 commit `206deb8`（2026-12-27）的历史副本仍按 [MIT License](LICENSE-MIT) 授权，已授予的权利不撤回。上游项目名称与思想归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

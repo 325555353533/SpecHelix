@@ -1,6 +1,6 @@
 # Third-Party Notices and Attribution
 
-SpecHelix 原创代码与文档采用 MIT License（见 `LICENSE`）。本仓库**未打包、复制或修改**任何上游项目的源代码。下列项目仅作为机制、概念与事实的研究对象，在文档中被引用与归属；名称与商标归各自权利人所有。这不是法律意见；采用前请核对上游最新许可证。
+SpecHelix 原创代码与文档自本版本起采用 **SpecHelix No-Claude Non-Commercial License 1.0**（见 `LICENSE`）：禁止商业使用，并排除 Anthropic / Claude；截至 commit `206deb8`（2026-12-27）的历史副本仍为 MIT License（见 `LICENSE-MIT`）。本仓库**未打包、复制或修改**任何上游项目的源代码。下列项目仅作为机制、概念与事实的研究对象，其自身仍按各自许可证授权；名称与商标归各自权利人所有。这不是法律意见；采用前请核对上游最新许可证。
 
 | 项目 | 权利人/维护者 | 仓库 | 许可证（采集于 2026-12-25 的上游 LICENSE） | 本项目的使用方式 |
 |---|---|---|---|---|

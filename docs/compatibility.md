@@ -46,6 +46,6 @@
 ## 5. 来源与许可
 
 - 我们未复制 OpenSpec、Spec Kit、Superpowers 的源代码或长文本；只引用事实、机制思想与公开概念（SDD、Given/When/Then、Constitution、delta 等通用术语）。
-- 本仓库原创代码与文档为 MIT（见 `LICENSE`）。
+- 本仓库原创代码与文档自本版本起采用 SpecHelix No-Claude Non-Commercial License 1.0（禁止商用，排除 Anthropic / Claude；见 `LICENSE` 与 `NO-CLAUDE.md`）；截至 commit `206deb8`（2026-12-27）的历史副本仍为 MIT（见 `LICENSE-MIT`）。这是 source-available 许可，不是 OSI 开源许可。
 - 各上游名称、文档、代码权利归各自所有者；详见 `THIRD_PARTY_NOTICES.md`。
 - 上游核验局限：浅克隆静态阅读，未运行上游测试/安装；具体提交与行号以 `research/upstream/` 报告为准。上游日后变化不影响已归档快照的事实，但兼容性声明应重新评估。

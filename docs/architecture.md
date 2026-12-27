@@ -221,7 +221,7 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 - **本地证据不是抗恶意公证**：证据/评审/归档清单是本仓库 JSON/XML + 哈希；`check` 重解析当前报告并与 evidence 计数/哈希比对，`doctor` 校验归档字段一致性与时间/证据绑定、旧 v0.1/v0.2 兼容、能力链与漂移；但拥有完整写权限者可以一致地重写全部。强身份与抗篡改信任锚必须来自受保护分支、CI 重跑与外部签名——不在 v0.4 内。Review findings 只是归因与流程约束，不认证身份。
 - **测试有效性仍不能自动证明**：`prove` 证明命令在当前输入上退出 0 且严格结构化报告 green（JUnit 根/容器（properties 只含 property、system-out/err 与 testcase 内容只含文本）/汇总含 testsuites 根汇总一致，或严格 JSON；至少执行一个 check、skip/failed/errors=0、报告未被改动且与 evidence 重解析一致）；它不能证明断言足够强、oracle 正确或验收被完整捕获。独立/对抗评审与 findings 闭环是补偿；RED/GREEN 同 oracle、撤实现反证、变异探针仍在路线图中。
 - **v0.4 增量**：v0.2 legacy 归档路径/信息性 generator_version 归一化与 warning、JUnit 隐藏容器封堵、归档时间与重验证据记录时间绑定、light 收紧为仅 ADDED、retrack 审计字段校验、`doctor` 只读 `compatibility` 体检（不改 check/prove/archive 语义）；发布收口与证据索引见 `docs/final-report.md`、`docs/release-evidence.md`。
-- **许可/归属**：原创代码 MIT；不包含上游代码；只在文档中引用并归属上游名称与事实。未复制 CC BY-SA 的 CoC 或来源不明内容。见 `THIRD_PARTY_NOTICES.md`。
+- **许可/归属**：原创代码自本版本起采用 SpecHelix No-Claude Non-Commercial License 1.0（禁止商用，排除 Anthropic / Claude；历史副本至 commit `206deb8` 仍为 MIT）；不包含上游代码；只在文档中引用并归属上游名称与事实。未复制 CC BY-SA 的 CoC 或来源不明内容。见 `LICENSE`、`LICENSE-MIT` 与 `THIRD_PARTY_NOTICES.md`。
 
 ## 8. 可扩展性
 

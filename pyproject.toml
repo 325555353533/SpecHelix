@@ -8,7 +8,8 @@ version = "0.4.0"
 description = "SpecHelix — a repo-native, evidence-gated SDD control plane uniting intent, specification change flow, and independent proof."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
+license = "LicenseRef-SpecHelix-NoClaude-NC-1.0"
+license-files = ["LICENSE", "LICENSE-MIT"]
 authors = [{ name = "SpecHelix Team" }]
 keywords = ["sdd", "spec-driven-development", "ai-agents", "openspec", "spec-kit", "superpowers"]
 classifiers = [

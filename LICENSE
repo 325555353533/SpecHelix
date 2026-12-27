@@ -1,21 +1,107 @@
-MIT License
+SpecHelix No-Claude Non-Commercial License 1.0
 
 Copyright (c) 2026 SpecHelix Team
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+SPDX-License-Identifier: LicenseRef-SpecHelix-NoClaude-NC-1.0
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+中文摘要：本软件仅允许非商业用途；禁止商业使用；不向 Anthropic PBC、Claude、Claude Code 及其关联方、后续或衍生的模型、系统、工具或服务授予任何权利，并禁止其阅读、使用或处理本软件。历史版本（截至 commit 206deb8，2026-12-27）仍按 MIT License 授权。以下英文全文为准；中文摘要与 [NO-CLAUDE.md](NO-CLAUDE.md) 仅供快速阅读。
+
+IMPORTANT: This is a source-available license, not an OSI-approved open
+source license. Read the whole license before using the Software.
+
+1. Definitions
+
+(a) "Copyright Holder" means SpecHelix Team.
+
+(b) "Software" means the source code, documentation, templates, examples,
+and other materials in this repository, excluding third-party materials
+identified in THIRD_PARTY_NOTICES.md, which remain under their own licenses.
+
+(c) "Excluded Party" means Anthropic PBC, its subsidiaries, affiliates,
+successors and assigns, and any person or entity acting on behalf of any of
+them.
+
+(d) "Claude" means Claude, Claude Code, and any other AI model, agent, tool,
+service, or system owned, operated, licensed, or distributed by an Excluded
+Party, including any successor, derivative, or replacement.
+
+(e) "Commercial Purposes" means any use of the Software primarily intended
+for or directed toward commercial advantage or monetary compensation. This
+includes, without limitation: use in or for a product or service offered for
+a fee; paid consulting, contracting, or client work; use in the ordinary
+business operations of a for-profit entity; and internal testing or evaluation
+by a for-profit entity for the purpose of a commercial deployment. Personal
+study, teaching, academic research, and use by a non-profit organization that
+is not primarily directed toward commercial advantage are Non-Commercial
+Purposes.
+
+2. Grant
+
+Subject to all terms of this License, the Copyright Holder grants you a
+worldwide, non-exclusive, non-transferable, royalty-free, revocable license
+to use, copy, modify, merge, publish, distribute, and sublicense the Software
+solely for Non-Commercial Purposes. No other rights are granted, whether by
+implication, estoppel, or otherwise.
+
+3. Conditions
+
+(a) You must include this License and the copyright notice with every copy
+or substantial portion of the Software.
+
+(b) Modified versions must prominently state that they were modified and must
+be distributed under this License.
+
+(c) You may not impose any additional terms or technical restrictions that
+limit others from exercising the rights granted by this License.
+
+(d) No trademark or brand endorsement rights are granted. You may not use
+"SpecHelix" or the names of the Copyright Holder in a way that suggests
+endorsement.
+
+4. No Claude / Excluded Parties
+
+No rights whatsoever are granted to any Excluded Party. Any use of the
+Software by or on behalf of an Excluded Party is prohibited. You may not use,
+copy, modify, distribute, or process the Software with, through, or by means
+of Claude, and you may not provide or submit the Software to Claude or any
+Excluded Party (including for reading, training, fine-tuning, evaluation,
+inference, generation, rewriting, or automated code processing). Any attempt
+to evade this restriction through intermediaries, routing, or format changes
+is prohibited.
+
+5. Commercial Use
+
+You may not use the Software for any Commercial Purpose without the prior
+written permission of the Copyright Holder. A separate commercial license
+may be obtained from the Copyright Holder.
+
+6. Termination
+
+This License automatically terminates if you breach any of its terms. On
+termination you must stop using the Software and destroy all copies. Sections
+4, 5, 7, 8, and 9 survive termination.
+
+7. Disclaimer
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+8. Historical Versions
+
+Copies of SpecHelix first distributed before this License was applied to the
+repository (through commit 206deb8, 2026-12-27) were released under the MIT
+License and remain under the MIT License. Rights already granted under the
+MIT License for those copies are not withdrawn. This License applies only to
+copies and versions first distributed after that date. The historical MIT
+license text is preserved in LICENSE-MIT.
+
+9. Language
+
+This License is written in English. The Chinese summary in this file and in
+NO-CLAUDE.md is provided for convenience. If there is any conflict between
+the summary and the English text, the English text controls.
