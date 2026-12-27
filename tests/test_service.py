@@ -86,8 +86,60 @@ def test_init_rejects_bad_agent_and_preserves_malformed_agents_block(tmp_path: P
     root.mkdir()
     (root / "AGENTS.md").write_text("# Rules\n<!-- spechelix:begin -->\npartial\n", encoding="utf-8")
     with pytest.raises(HelixError, match="malformed"):
-        SpecHelix.init(root)
+        SpecHelix.init(root, agent="all")
     assert (root / "AGENTS.md").read_text(encoding="utf-8").endswith("partial\n")
+    assert list(root.iterdir()) == [root / "AGENTS.md"]
+
+
+@pytest.mark.parametrize(
+    "markers",
+    [
+        "<!-- spechelix:begin -->\nKeep this team rule.\n<!-- spechelix:begin -->\n<!-- spechelix:end -->",
+        "<!-- spechelix:begin -->\n<!-- spechelix:end -->\n<!-- spechelix:end -->",
+        "<!-- spechelix:end -->\n<!-- spechelix:begin -->",
+        "<!-- spechelix:begin\nKeep this team rule.\n<!-- spechelix:end -->",
+        "<!-- spechelix:beginning -->\nKeep this team rule.\n<!-- spechelix:end -->",
+    ],
+    ids=["extra-begin", "extra-end", "reversed", "truncated-begin", "similar-prefix"],
+)
+def test_init_force_rejects_ambiguous_markers_before_refreshing_files(
+    svc: SpecHelix, markers: str
+) -> None:
+    root = svc.root
+    (root / "AGENTS.md").write_text(markers, encoding="utf-8")
+    skill = root / ".spechelix" / "skills" / "spechelix" / "SKILL.md"
+    skill.write_bytes(b"Local skill text")
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    with pytest.raises(HelixError, match="malformed"):
+        SpecHelix.init(root, agent="all", force=True)
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+
+
+def test_init_force_preserves_user_text_around_managed_block(tmp_path: Path) -> None:
+    path = tmp_path / "AGENTS.md"
+    original = b"# Team rules  \r\n\r\nKeep trailing spaces.  "
+    path.write_bytes(original)
+    SpecHelix.init(tmp_path)
+    assert path.read_bytes().startswith(original + b"\r\n\r\n<!-- spechelix:begin")
+    suffix = b"\r\n\r\nTeam notes without final newline"
+    path.write_bytes(original + b"\r\n<!-- spechelix:begin -->\r\nOld block\r\n<!-- spechelix:end -->" + suffix)
+    SpecHelix.init(tmp_path, force=True)
+    refreshed = path.read_bytes()
+    assert refreshed.startswith(original + b"\r\n<!-- spechelix:begin")
+    assert refreshed.endswith(b"<!-- spechelix:end -->" + suffix)
+    assert b"Old block" not in refreshed and b"evidence-gated SDD" in refreshed
+    assert b"\n" not in refreshed.replace(b"\r\n", b"")
+
+
+def test_init_recreates_missing_config_without_overwriting_constitution(svc: SpecHelix) -> None:
+    helix = svc.root / ".spechelix"
+    constitution = helix / "constitution.md"
+    original = b"# Team constitution\r\n\r\nKeep these invariants."
+    constitution.write_bytes(original)
+    (helix / "config.json").unlink()
+    SpecHelix.init(svc.root, force=True)
+    assert (helix / "config.json").is_file()
+    assert constitution.read_bytes() == original
 
 
 def test_init_force_appends_missing_agents_block(tmp_path: Path) -> None:
