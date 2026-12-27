@@ -2,7 +2,7 @@
 
 本项目遵循语义化版本；日期为 Asia/Shanghai。早期迭代记录按“基线 → 迭代一 → 迭代二 → 迭代三”保留，不删除历史缺口。
 
-## [Unreleased] — v0.5.0（PR-01 Golden Digest 契约与诊断；PR-02 共享源树快照；PR-03 门禁前后独立核验；PR-04 可丢弃 SQLite 源索引影子模式；PR-05 可解释快速命中与严格回退）
+## [Unreleased] — v0.5.0（PR-01 Golden Digest 契约与诊断；PR-02 共享源树快照；PR-03 门禁前后独立核验；PR-04 可丢弃 SQLite 源索引影子模式；PR-05 指纹诊断与严格回退）
 
 > 进行中的 v0.5.0 第一项；版本号保持 0.4.0，不是发布。旧摘要语义与默认路径输出均未改变。
 
@@ -13,8 +13,9 @@
 - **PR-03 门禁前后独立核验**：`_prove_locked` 开始时记录选定的 gates 及绑定清单/门禁文件初始版本；每个 `_prove_one` 在门禁开始前与报告校验后分别通过 `_strict_change_state` 独立重读 manifest、gates 并重新计算指纹，不再把同一个 manifest 对象传给两次计算。门禁期间修改源码、track、baseline、规格或 gates 均记失败并写失败证据；`after` 核验在 finally 路径执行；报告删除失败直接报错；配置漂移后不执行剩余门禁。`record_review` 同样走严格重读入口。成功路径的 `prove(G)` 为 `2G` 次计算，`archive(G)` 为 `2G+2` 次（初始评估 + 全量重跑 + 最终评估）。
 - **PR-03 独立复核修复**：跨门禁完整指纹漂移（源码/绑定在上一门禁 after 后、下一门禁 before 前变化）会拒绝启动下一门禁；归档终评必须逐个使用本次重跑产生的新证据，且逐出 artifact 缺项即阻断；报告只读取一次字节并同时用于验证与 SHA-256，验证后改变或消失即失败。`ReadScope` 为单次 `check` 所有并与工作区绑定；共享采集遇文件消失重试一次并报告原因；默认关闭诊断时不读计时器，文档示例计数更新为 top_level_probe 1 / 总 Git 5。
 - **PR-04 可丢弃 SQLite 源索引（影子模式）**：新增 `workspace_identity.py`（规范化根 + 文件系统身份 + Git 工作树身份）与 `source_index.py`（用户缓存外置、WAL、短写事务、epoch 乐观并发、文件行/工作区状态两表、批读批写）。`run_shadow()` 只做严格快照与索引候选的逐次比对，不把索引用于任何证据、评审或归档判断；`safe_cache_dir()` 无法安全定位时禁用持久层并回退严格读取。PR-04 仍重新读取所有当前文件内容，不使用 `size+mtime+file_id` 授权旧摘要；新进程预热索引的首次实测（1000 文件）未带来收益，已原样记录。详见 `PR-04-report.md`。
-- **PR-05 可解释的快速命中与严格回退**：新增 `fingerprint_service.py`（`FingerprintService`、`FingerprintResult`、进程内只读镜像与顺序增量重放）、`event_source.py`（可替换事件源与 Windows NTFS USN 适配器）与 `git_guard.py`（外部 Git 配置/忽略输入令牌）。USN `NextUsn` 作为内核有序同步点；普通内容改写仅重哈希已知文件并按原 v2 顺序重放，新增/删除/重命名/链接/目录/Git 元数据/忽略规则/journal 回卷/并发写入/外部不可覆盖输入均带原因严格回退。建立镜像时审计保留 USN 窗口中的写记录，并对出现写记录的源路径做拒绝写共享探测；活动写句柄或未闭合写入保持严格模式，扫描/守卫/绑定输入变化时整轮重试。只有显式 `check --fingerprint-mode fast` 才输出新模式与逐变更诊断，默认 `check` 与旧 `compute_fingerprint` 默认完整读取且字段不变；`--strict` 与 fast 冲突时拒绝，`prove`/`archive`/`review` 不接受 fast。快速命中显式标注旧 Git 审计未刷新，默认写路径仍重新获取最新审计。性能与回退率见 PR-05 报告。
-- 未实现（留给后续 PR）：流式输出、argv/env、gates schema 3 迁移、归档事务日志等；fast/strict 已以显式 Windows NTFS USN 路径落地。跨平台 watcher 与正式 10k 性能协议结果见 PR-05 报告。
+- **PR-05 指纹诊断与严格回退**。Windows NTFS 的 USN 日志可能漏掉未刷盘的内存映射写入，导致已过期证据仍显示通过。正式 API 和 `check --fingerprint-mode fast` 均回退到完整读取，返回前再次核对源码内容、文件集合和绑定输入。发现变化时整轮重试一次，仍不稳定则报错。默认 `check --json` 保持原有结构。
+- USN 镜像仅保留为测试对照，不随产品包发行。旧命中数据不用于验收，**G2（100 倍热路径）未达标**。
+- 后续 PR 仍需完成流式输出、argv/env、gates schema 3 迁移和归档事务日志等工作。
 
 ## [0.4.0] — 2026-12-26（迭代三：修复复评阻断与发布收口）
 

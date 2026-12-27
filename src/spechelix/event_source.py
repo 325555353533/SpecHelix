@@ -1,12 +1,7 @@
-"""Replaceable change sources for the PR-05 fingerprint service.
+"""Diagnostic USN events. A journal cursor is not a content barrier.
 
-The Windows adapter uses the NTFS USN change journal, not a notification queue.
-``NextUsn`` is the synchronization point: it is a kernel-ordered sequence that
-does not advance until a change has been committed to the journal.  Unprivileged
-reads omit file names, so known files are matched by their file reference id and
-parent directory id recorded with the immutable in-process mirror.  Structural
-changes (create, delete, rename, hard link, reparse point) invalidate the whole
-collection; only plain content changes of known regular files are incremental.
+A writable mapping can change bytes without advancing NextUsn. The cursor
+can identify logged changes but cannot authorize a cached result.
 """
 
 from __future__ import annotations
@@ -576,7 +571,7 @@ class UsnJournalEventSource:
             return WatchPoint(False, None, self._reason)
         journal_id, _first, next_usn, _lowest = data
         self._instance = f"usn:{journal_id:x}"
-        return WatchPoint(True, next_usn, "", self._instance)
+        return WatchPoint(False, next_usn, "usn-mmap-unobservable", self._instance)
 
     def _read(
         self, start: int, target: int

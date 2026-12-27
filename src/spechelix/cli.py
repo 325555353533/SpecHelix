@@ -231,7 +231,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
                 f"effective={fingerprint.get('effective_mode')} "
                 f"hit={fingerprint.get('hit_source')} "
                 f"fallback={fingerprint.get('fallback_reason')} "
-                f"rehashed={len(fingerprint.get('rehashed_files', []))}"
+                f"full_read_files={fingerprint.get('full_read_files', 0)}"
             )
         _print_report_issues(report)
         if report.next_steps and not report.verified:
@@ -607,7 +607,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--fingerprint-mode",
         choices=("strict", "fast"),
         default=None,
-        help="Explicit fingerprint mode for check; default is strict full content verification.",
+        help="Full content verification. The fast request reports a strict fallback (USN can miss mapped writes).",
     )
     p.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     p.set_defaults(func=_cmd_check)

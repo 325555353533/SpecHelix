@@ -19,6 +19,7 @@ from .findings import (
     review_record_shape_valid,
 )
 from .fingerprint import Fingerprint, bind_change, compute_fingerprint
+from .fingerprint_service import FingerprintService
 from .models import (
     ChangeReport,
     Gate,
@@ -39,7 +40,6 @@ from .util import read_text, sha256_file, validate_capability
 from .workspace import Workspace
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from .fingerprint_service import FingerprintService
     from .snapshot import ReadScope
 
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
@@ -335,7 +335,16 @@ def _evaluate_change_once(
 
     # --------------------------------------------------- canonical & baseline
     if fingerprint_service is not None:
+        # A research mirror (or a service for another tree) must never be an
+        # authority for evidence, even if it reports itself as trusted.
+        if (
+            type(fingerprint_service) is not FingerprintService
+            or fingerprint_service.root != workspace.root.resolve()
+        ):
+            raise HelixError("Expected a strict fingerprint service for this workspace.")
         fingerprint_result = fingerprint_service.compute(cdir, manifest, mode="fast")
+        if fingerprint_result.effective_mode != "strict" or fingerprint_result.hit_source is not None:
+            raise HelixError("Unverified cached fingerprints cannot determine evidence freshness.")
         if fingerprint_result.manifest_changed or fingerprint_result.binding_changed:
             raise _ManifestChanged
         current_fp = fingerprint_result.fingerprint

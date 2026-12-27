@@ -22,7 +22,6 @@ from . import LOCK_SCHEMA_VERSION, SCHEMA_VERSION, __version__
 from .artifacts import parse_gates_document, set_task_checkbox
 from .errors import ArchiveBlockedError, HelixError
 from .evaluation import evaluate_change
-from .event_source import UsnJournalEventSource
 from .findings import (
     BLOCKING_SEVERITIES,
     fold_finding_records,
@@ -33,6 +32,7 @@ from .findings import (
 from .fingerprint import (
     POLICY_VERSION,
     Fingerprint,
+    SourceUnstableError,
     compute_fingerprint,
     fingerprint_diagnostics_active,
     record_diagnostic_timing,
@@ -168,13 +168,9 @@ class SpecHelix:
 
     def __init__(self, workspace: Workspace) -> None:
         self.ws = workspace
-        self._fast_fingerprint_service: FingerprintService | None = None
 
     def close(self) -> None:
-        service = self._fast_fingerprint_service
-        self._fast_fingerprint_service = None
-        if service is not None:
-            service.close()
+        """Compatibility hook. Check no longer retains any watcher handles."""
 
     def __enter__(self) -> SpecHelix:
         return self
@@ -429,44 +425,19 @@ class SpecHelix:
 
         All evaluations in this call share one lazily collected source
         snapshot.  Per-change artifacts, evidence, reviews and findings are
-        still re-read for every change.  ``fingerprint_mode="fast"`` opts into
-        the explicit labelled fast path; the default remains the full strict
-        read and rejects a caller-provided shared scope when combined with fast.
+        still re-read for every change. A fast request is diagnostic only.
+        It uses a fresh strict scope per attempt and verifies it before return.
         """
 
         if fingerprint_mode not in ("strict", "fast"):
             raise ValueError("unknown fingerprint mode")
         if fingerprint_mode == "fast" and scope is not None:
             raise ValueError("a ReadScope cannot be combined with fingerprint_mode='fast'")
-        if change_id is not None:
-            path = self.ws.change_dir(change_id)
-            ids = [path.name]
-        else:
-            ids = self.ws.active_change_ids()
+        if fingerprint_mode == "fast":
+            return self._check_fast_request(change_id)
+        ids = self._check_ids(change_id)
         if not ids:
             return []
-        if fingerprint_mode == "fast":
-            if self._fast_fingerprint_service is None:
-                self._fast_fingerprint_service = FingerprintService(
-                    self.ws.root,
-                    events=UsnJournalEventSource(self.ws.root),
-                )
-            fast_service = self._fast_fingerprint_service
-            diagnostics_active = fingerprint_diagnostics_active()
-            started_ns = time.perf_counter_ns() if diagnostics_active else 0
-            try:
-                reports = [
-                    evaluate_change(
-                        self.ws,
-                        cid,
-                        fingerprint_service=fast_service,
-                    )
-                    for cid in ids
-                ]
-            finally:
-                if diagnostics_active:
-                    record_diagnostic_timing("total", started_ns)
-            return reports
         read_scope = scope if scope is not None else ReadScope(self.ws, mode="strict")
         # A caller-provided scope is single-use and bound to this workspace.
         read_scope.claim(self.ws)
@@ -479,6 +450,37 @@ class SpecHelix:
         if diagnostics_active:
             record_diagnostic_timing("total", started_ns)
         return reports
+
+    def _check_ids(self, change_id: str | None) -> list[str]:
+        if change_id is not None:
+            return [self.ws.change_dir(change_id).name]
+        return self.ws.active_change_ids()
+
+    def _check_fast_request(self, change_id: str | None) -> list[ChangeReport]:
+        """Discard all reports and refresh membership on the single retry."""
+        diagnostics_active = fingerprint_diagnostics_active()
+        started_ns = time.perf_counter_ns() if diagnostics_active else 0
+        try:
+            for attempt in range(2):
+                try:
+                    with FingerprintService._for_check(self.ws) as reader:
+                        ids = self._check_ids(change_id)
+                        reports = [
+                            evaluate_change(self.ws, cid, fingerprint_service=reader)
+                            for cid in ids
+                        ]
+                    if change_id is None and self.ws.active_change_ids() != ids:
+                        raise SourceUnstableError("active changes changed during verification")
+                    return reports
+                except (SourceUnstableError, OSError) as exc:
+                    if attempt:
+                        raise SourceUnstableError(
+                            f"unstable check after one retry: {exc}. Retry the command."
+                        ) from exc
+            raise AssertionError("unreachable")  # pragma: no cover
+        finally:
+            if diagnostics_active:
+                record_diagnostic_timing("total", started_ns)
 
     def status(self) -> dict[str, Any]:
         active = self.check()

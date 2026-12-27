@@ -39,6 +39,8 @@ class ReadScope:
     mode: str = "strict"
     per_change_fallback: bool = False
     measure_timing: bool = False
+    # A caller retrying a whole batch owns the one retry budget.
+    retry_collection: bool = field(default=True, kw_only=True)
     source_requests: int = 0
     source_attempts: int = 0
     source_collections: int = 0
@@ -89,6 +91,8 @@ class ReadScope:
             except SourceUnstableError as exc:
                 if started is not None:
                     self.source_collect_seconds += time.perf_counter() - started
+                if not self.retry_collection:
+                    raise
                 if attempt == 0:
                     self.source_retries += 1
                     self.last_retry_reason = str(exc)

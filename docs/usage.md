@@ -175,24 +175,32 @@ The system MUST reject session tokens after their expiry time.
 - `timings_ms` 是各阶段累计毫秒。阶段之间存在包含关系（`total` 包含其他阶段，`enumerate` 与 `content_hash` 分别计时），**不可相加**。
 - 正常路径 stderr 只有这一行；错误路径保留既有错误文字与退出码，最后一行仍是诊断 JSON；stdout 的 `--json` 仍可独立解析。
 - Python API：`with fingerprint_diagnostics() as diag:` 后用 `diag.to_dict()` 读取；嵌套上下文、异常与下一次调用互不串数据。
-- PR-02 后，同一查询共享一次源树采集与 Git 顶层探测（`top_level_probe` 1 次、总 Git 子进程 5 次）。默认关闭时新路径也不读取计时器；`ReadScope(measure_timing=True)` 仅用于显式测量脚本。
+- PR-02 后，默认查询共享一次源树采集与 Git 顶层探测（`top_level_probe` 1 次、总 Git 子进程 5 次）。默认关闭时新路径也不读取计时器；`ReadScope(measure_timing=True)` 仅用于显式测量脚本。
 - 诊断只帮助定位（例如 10k 文件 p95 的耗时在枚举或 Git 子进程），不是性能验收的唯一证据，也不改变 `digest`/`code_digest` 的语义。
 
-### 显式 fast 指纹（v0.5.0 PR-05）
+### 查看指纹回退原因（v0.5.0 PR-05）
 
-默认 `check` 与 `FingerprintService.compute(mode="strict")` 仍完整读取源树。只有显式选择才进入带标签的快速路径：
+日常使用 `spechelix check` 即可。显式请求 `fast` 只用于排查指纹问题，当前所有平台均严格回退。Windows USN 日志可能漏掉未刷盘的内存映射写入，镜像原型只在测试中使用。G2 加速目标未达标。
 
 ```powershell
 spechelix check bench-change --fingerprint-mode fast --json
 ```
 
-- `check --strict` 表示“警告也失败”，仍走完整内容核验；与 `--fingerprint-mode fast` 同时使用会以退出码 2 清晰拒绝。`prove`、`archive`、`review` 等写入口不接受该旗标。
-- `FingerprintService` / `FingerprintResult` 位于 `spechelix.fingerprint_service`。结果保留旧的 `digest`、`code_digest`、`file_count`、`track`、`git` 字段，并标明 `requested_mode`、`effective_mode`、`hit_source`、`fallback_reason`、`watcher_instance`、`watcher_generation`、`watcher_continuous`、`rehashed_files`、`git_audit_stale`、`git_audit_collected_at`、`source_collected_at`、`manifest_changed`、`binding_changed`。快速命中复用旧 Git 审计时 `git_audit_stale=true`，正式证明与评审仍重新获取真实审计信息。
-- JSON 中只有显式 fast 才在顶层增加 `fingerprint_mode:"fast"`，并在每个变更下增加 `fingerprint` 诊断对象；默认/显式 strict 不增加这些字段，旧输出字段不变。
-- 当前可信事件后端是 **Windows 本地固定卷的 NTFS USN 变更日志**（`FSCTL_QUERY_USN_JOURNAL` + 未提权 `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL`）。`NextUsn` 作为内核有序同步点；普通内容写入只重哈希快照中已知的普通文件并严格按 v2 `path + NUL + 文件摘要 + NUL` 顺序重放。静态命中不运行 Git 子进程，也不遍历/stat 全部源文件。
-- 镜像建立时审计保留的 USN 日志窗口：窗口内出现过写记录的源路径必须再做一次“拒绝写共享”探测，以覆盖多写句柄中“已关闭一个但仍有活动句柄”的情况；仍存在活动写句柄则禁止快速复用。普通关闭写入即 `CLOSE` 记录稍晚到达时，对开放候选做同样探测后按当前字节重哈希。存在活动写句柄、未闭合写入或无法完成审计时严格回退。保留日志窗口之外的旧写句柄无法仅凭 USN 证明，属于未验证边界。
-- 新增、删除、重命名、硬链接/重解析点、目录变化、`.gitignore`/自定义索引/外部 Git 配置或忽略文件变化（含 `HOME`/`USERPROFILE`/XDG 候选下的 `git/ignore` 默认忽略文件；相对 `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` 按 `git -C <root>` 语义解析）、journal 回卷/读取错误、watcher 关闭、并发写入或根身份变化，都会带原因严格回退。非 Windows、网络盘、非 NTFS、链接越界、外置 Git 元数据或 Git 配置 includes 等无法证明覆盖的输入也会回退；不会以“队列为空”或“等了一会儿”放行旧摘要。
-- `fast` 是进程内镜像：同一 Python 进程/同一 `SpecHelix` 实例重复调用可命中；每次新 CLI 进程没有先前镜像，因此首次显式 fast 会以 `cache-cold` 严格回退并在本次进程内预热。实测与回退率见 PR-05 性能报告，不把 CLI 冷进程伪装成热命中。
+只有显式请求 fast 才会增加顶层 `fingerprint_mode: "fast"`。查看各变更的 `fingerprint` 对象即可判断实际执行路径。
+
+| 字段 | 当前含义 |
+|---|---|
+| `requested_mode` / `effective_mode` | 请求 `fast`，实际执行 `strict` |
+| `fallback_reason` | Windows 下通常为 `usn-mmap-unobservable`，即日志无法证明内容未变化。这是回退原因，不表示检测到了映射写入 |
+| `hit_source` / `watcher_continuous` | 分别为 `null` 和 `false`，未使用缓存命中或监听连续性 |
+| `full_read_files` / `rehashed_files` | 完整读取覆盖的文件数等于 `file_count`。增量重算清单为空，文件数不按读取次数累加 |
+| `git_audit_stale` | `false`，Git 审计信息来自本轮采集 |
+
+显式 `fast` 在返回前再次核对文件内容、Git 选入的路径集合和变更绑定输入，可能比默认检查更慢。发现变化时整轮重试一次。若仍提示输入不稳定，请等待写入结束后重新运行 `check`。
+
+- 默认 `check --json` 和显式 `--fingerprint-mode strict` 均保持原有 JSON 结构。
+- `check --strict` 表示“警告也失败”，与 `--fingerprint-mode fast` 同用时退出码为 2。`prove`、`archive`、`review` 不接受该指纹选项。
+- Python API 的 `FingerprintService.compute(mode="fast")` 同样执行严格回退。`FingerprintResult.to_dict()` 提供上述诊断和当前 `digest`、`code_digest`、`file_count`、`track`、`git`。
 
 ### JSON 输出速览
 
