@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import cdir, populate_single, set_tasks
+from conftest import cdir, populate_single, run_cli, set_tasks
 
 from spechelix.evaluation import active_review_requirements, evaluate_change
 from spechelix.service import SpecHelix
@@ -160,6 +160,30 @@ def test_missing_tasks_and_task_reference_errors(svc: SpecHelix) -> None:
     codes = _codes(svc.check(other_id)[0])
     assert "unknown-task-reference" in codes
     assert "uncovered-requirement" in codes
+
+
+@pytest.mark.parametrize("contents", [b"null", b"{", b"\xff\xfe{\x00}\x00"])
+def test_check_reports_invalid_gate_input_and_recovers(svc: SpecHelix, contents: bytes) -> None:
+    change_id = "gate-input"
+    svc.new_change(change_id, "Gate input", track="light", capabilities=["auth"], author="Alice")
+    populate_single(svc, change_id, track="light")
+    set_tasks(svc, change_id)
+    path = cdir(svc.root, change_id) / "gates.json"
+    original = path.read_bytes()
+    path.write_bytes(contents)
+
+    check = run_cli(svc.root, "check", change_id, "--json")
+    assert check.returncode == 1 and check.stdout, check.stderr
+    report = json.loads(check.stdout)
+    assert not report["ok"] and not report["changes"][0]["verified"]
+    issues = report["changes"][0]["issues"]
+    assert sum(issue["code"] == "invalid-gates" for issue in issues) == 1
+    assert svc.doctor()["compatibility"]["active_gates_schemas"] == {"unknown": 1}
+    assert path.read_bytes() == contents
+
+    path.write_bytes(original)
+    assert svc.prove(change_id)["passed"]
+    assert svc.check(change_id)[0].verified
 
 
 def test_gate_mapping_errors(svc: SpecHelix) -> None:

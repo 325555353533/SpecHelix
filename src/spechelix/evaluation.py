@@ -552,11 +552,11 @@ def _evaluate_change_once(
     else:
         try:
             raw_gates = json.loads(gates_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             gates_config_ok = False
             _add(issues, "invalid-gates", f"gates.json cannot be parsed: {exc}")
-            raw_gates = None
-        if raw_gates is not None:
+        else:
+            # JSON null is a successfully decoded value, but not a gate document.
             gates, gate_problems = parse_gates_document(raw_gates)
             for problem in gate_problems:
                 gates_config_ok = False
