@@ -24,6 +24,7 @@ from .fingerprint import (
     FINGERPRINT_SCHEMA_VERSION,
     POLICY_VERSION,
     SourceSnapshot,
+    SourceUnstableError,
     _hash_file_for_snapshot,
     collect_source,
 )
@@ -188,14 +189,25 @@ _ENTRY_COLUMNS = (
 )
 
 
-def _path_value(relative_path: str) -> bytes | str:
-    """Round-trip surrogate-escaped paths losslessly (TEXT when UTF-8 safe)."""
+def _validate_schema(connection: sqlite3.Connection) -> None:
+    expected = {
+        "workspace_state": set(STATE_COLUMNS),
+        "source_entries": {"workspace_id", *_ENTRY_COLUMNS},
+    }
+    for table, columns in expected.items():
+        rows = connection.execute(f"PRAGMA table_info({table})").fetchall()
+        actual = {row[1] for row in rows}
+        missing = columns - actual
+        if missing:
+            raise IndexUnavailable(
+                "index-schema-mismatch", f"{table} missing columns: {', '.join(sorted(missing))}"
+            )
 
-    try:
-        relative_path.encode("utf-8")
-    except UnicodeEncodeError:
-        return os.fsencode(relative_path)
-    return relative_path
+
+def _path_value(relative_path: str) -> bytes:
+    """Round-trip surrogate-escaped paths losslessly as one canonical BLOB key."""
+
+    return os.fsencode(relative_path)
 
 
 def _path_from_db(value: Any) -> str:
@@ -205,8 +217,11 @@ def _path_from_db(value: Any) -> str:
 
 
 def _row_from_db(row: sqlite3.Row) -> SourceEntryRow:
+    raw_path = row["relative_path"]
+    if not isinstance(raw_path, bytes):
+        raise ValueError(f"invalid stored path type: {type(raw_path).__name__}")
     return SourceEntryRow(
-        relative_path=_path_from_db(row["relative_path"]),
+        relative_path=_path_from_db(raw_path),
         kind=row["kind"],
         size=row["size"],
         mtime_ns=row["mtime_ns"],
@@ -253,13 +268,33 @@ def _stat_token(path: Path) -> str | None:
     return f"{st.st_size}:{st.st_mtime_ns}:{getattr(st, 'st_ino', 0)}"
 
 
+def _git_dir(git_root: str | None) -> Path | None:
+    if git_root is None:
+        return None
+    dotgit = Path(git_root) / ".git"
+    if dotgit.is_dir():
+        return dotgit
+    if dotgit.is_file():
+        try:
+            first = dotgit.read_text(encoding="utf-8").strip().splitlines()[0]
+        except (OSError, IndexError):
+            return None
+        if first.startswith("gitdir:"):
+            return (Path(git_root) / first[len("gitdir:") :].strip()).resolve()
+    return None
+
+
 def _git_ignore_token(git_root: str | None) -> str | None:
     if git_root is None:
         return None
     root = Path(git_root)
     digest = hashlib.sha256()
     seen = False
-    for candidate in (root / ".gitignore", root / ".git" / "info" / "exclude"):
+    git_dir = _git_dir(git_root)
+    candidates = [root / ".gitignore"]
+    if git_dir is not None:
+        candidates.append(git_dir / "info" / "exclude")
+    for candidate in candidates:
         try:
             data = candidate.read_bytes()
         except OSError:
@@ -314,18 +349,17 @@ def _state_for_epoch(
     git_generation = int(previous.get("git_generation", 0))
     if previous.get("git_head") != git_head:
         git_generation += 1
+    git_dir = _git_dir(identity.git_root)
     return {
         "workspace_id": identity.workspace_id,
         "canonical_root": identity.canonical_root,
         "filesystem_identity": identity.filesystem_identity,
         "git_root": identity.git_root,
         "git_head": git_head,
-        "git_index_identity": _stat_token(Path(identity.git_root) / ".git" / "index")
-        if identity.git_root
-        else None,
+        "git_index_identity": _stat_token(git_dir / "index") if git_dir is not None else None,
         "git_ignore_identity": _git_ignore_token(identity.git_root),
         "git_generation": git_generation,
-        "collection_generation": int(previous.get("collection_generation", 0)) + (1 if epoch else 0),
+        "collection_generation": int(previous.get("collection_generation", 0)),
         "watcher_instance_id": previous.get("watcher_instance_id"),
         "watcher_generation": previous.get("watcher_generation"),
         "watcher_continuous": previous.get("watcher_continuous"),
@@ -375,15 +409,28 @@ class SourceIndex:
         connection.row_factory = sqlite3.Row
         try:
             connection.execute(f"PRAGMA busy_timeout = {int(busy_timeout_ms)}")
-            connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("PRAGMA synchronous = NORMAL")
             version_row = connection.execute("PRAGMA user_version").fetchone()
             version = int(version_row[0]) if version_row is not None else 0
             if version not in (0, INDEX_SCHEMA_VERSION):
                 raise IndexUnavailable("index-schema-version", f"database user_version={version}")
-            connection.executescript(_SCHEMA_SQL)
-            connection.execute(f"PRAGMA user_version = {INDEX_SCHEMA_VERSION}")
-            connection.execute("SELECT 1 FROM workspace_state LIMIT 1").fetchone()
+            if version == 0:
+                tables = connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+                if tables:
+                    raise IndexUnavailable(
+                        "index-schema-version", "existing tables but pragma user_version is 0"
+                    )
+                connection.execute("PRAGMA journal_mode = WAL")
+                connection.executescript(_SCHEMA_SQL)
+                connection.execute(f"PRAGMA user_version = {INDEX_SCHEMA_VERSION}")
+            else:
+                _validate_schema(connection)
+                mode_row = connection.execute("PRAGMA journal_mode").fetchone()
+                mode = str(mode_row[0]).lower() if mode_row is not None else ""
+                if mode != "wal":
+                    connection.execute("PRAGMA journal_mode = WAL")
         except IndexUnavailable:
             connection.close()
             raise
@@ -422,23 +469,43 @@ class SourceIndex:
             raise IndexUnavailable(reason, str(exc)) from exc
         except sqlite3.Error as exc:
             raise IndexUnavailable("database-error", str(exc)) from exc
+        except (UnicodeError, ValueError, TypeError) as exc:
+            raise IndexUnavailable("invalid-index-state", str(exc)) from exc
 
     def read_consistent_batch(self, workspace_id: str) -> IndexBatch:
         """Read state + every row for a workspace in one read transaction."""
 
-        with self._transaction("DEFERRED"):
-            state_row = self.connection.execute(
-                "SELECT * FROM workspace_state WHERE workspace_id = ?", (workspace_id,)
-            ).fetchone()
-            rows = self.connection.execute(
-                f"SELECT {', '.join(_ENTRY_COLUMNS)} FROM source_entries "
-                "WHERE workspace_id = ?",
-                (workspace_id,),
-            ).fetchall()
-        state = _state_from_db(state_row) if state_row is not None else None
-        entries = tuple(_row_from_db(row) for row in rows)
-        epoch = int(state["epoch"]) if state is not None else 0
-        return IndexBatch(workspace_id=workspace_id, epoch=epoch, state=state, entries=entries)
+        if workspace_id != self.identity.workspace_id:
+            raise ValueError("workspace_id does not match this index handle's identity")
+        try:
+            with self._transaction("DEFERRED"):
+                state_row = self.connection.execute(
+                    "SELECT * FROM workspace_state WHERE workspace_id = ?", (workspace_id,)
+                ).fetchone()
+                rows = self.connection.execute(
+                    f"SELECT {', '.join(_ENTRY_COLUMNS)} FROM source_entries "
+                    "WHERE workspace_id = ?",
+                    (workspace_id,),
+                ).fetchall()
+            state = _state_from_db(state_row) if state_row is not None else None
+            entries = tuple(_row_from_db(row) for row in rows)
+            if len({entry.relative_path for entry in entries}) != len(entries):
+                raise ValueError("duplicate logical path after decoding stored rows")
+            epoch = 0
+            if state is not None:
+                raw_epoch = state.get("epoch")
+                if (
+                    isinstance(raw_epoch, bool)
+                    or not isinstance(raw_epoch, int)
+                    or raw_epoch < 0
+                ):
+                    raise ValueError("workspace_state.epoch must be a non-negative integer")
+                epoch = raw_epoch
+            return IndexBatch(workspace_id=workspace_id, epoch=epoch, state=state, entries=entries)
+        except IndexUnavailable:
+            raise
+        except (sqlite3.Error, KeyError, TypeError, ValueError, UnicodeError) as exc:
+            raise IndexUnavailable("invalid-index-state", str(exc)) from exc
 
     def _upsert_rows(
         self, workspace_id: str, rows: Sequence[SourceEntryRow]
@@ -497,14 +564,24 @@ class SourceIndex:
         upserts: Sequence[SourceEntryRow],
         deletes: Sequence[str],
         state: dict[str, Any],
+        expected_entries: Sequence[SourceEntryRow] | None = None,
     ) -> int:
         """Upsert only changed rows and publish state after an epoch check."""
 
+        if workspace_id != self.identity.workspace_id:
+            raise ValueError("workspace_id does not match this index handle's identity")
+        if state.get("workspace_id") not in (None, workspace_id):
+            raise ValueError("state workspace_id does not match the index handle")
+        if state.get("canonical_root") not in (None, self.identity.canonical_root):
+            raise ValueError("state canonical_root does not match the index handle")
         with self._transaction("IMMEDIATE"):
             row = self.connection.execute(
                 "SELECT epoch FROM workspace_state WHERE workspace_id = ?", (workspace_id,)
             ).fetchone()
-            actual_epoch = int(row[0]) if row is not None else 0
+            raw_epoch = row[0] if row is not None else 0
+            if isinstance(raw_epoch, bool) or not isinstance(raw_epoch, int) or raw_epoch < 0:
+                raise IndexUnavailable("invalid-index-state", "workspace_state.epoch is invalid")
+            actual_epoch = raw_epoch
             if actual_epoch != expected_epoch:
                 raise IndexConflict(expected_epoch, actual_epoch)
             self._upsert_rows(workspace_id, upserts)
@@ -512,20 +589,60 @@ class SourceIndex:
             new_state = dict(state)
             new_state["epoch"] = expected_epoch + 1
             self._publish_state(new_state)
+            if expected_entries is not None:
+                saved_rows = self.connection.execute(
+                    f"SELECT {', '.join(_ENTRY_COLUMNS)} FROM source_entries "
+                    "WHERE workspace_id = ?",
+                    (workspace_id,),
+                ).fetchall()
+                persisted = tuple(_row_from_db(row) for row in saved_rows)
+                expected_paths = [entry.relative_path for entry in expected_entries]
+                if (
+                    len(persisted) != len(expected_entries)
+                    or [entry.relative_path for entry in persisted] != expected_paths
+                    or code_digest_from_entries(persisted)
+                    != code_digest_from_entries(expected_entries)
+                    or {entry.relative_path: _entry_signature(entry) for entry in persisted}
+                    != {entry.relative_path: _entry_signature(entry) for entry in expected_entries}
+                ):
+                    raise IndexUnavailable(
+                        "post-write-verification-failed",
+                        "persisted rows do not match the strict candidate",
+                    )
         return expected_epoch + 1
 
-    def shadow_sync(
-        self, root: Path | str, *, snapshot: SourceSnapshot | None = None
-    ) -> ShadowOutcome:
-        """Compare and refresh the index with a fresh strict source snapshot."""
+    def shadow_sync(self, root: Path | str) -> ShadowOutcome:
+        """Read the base epoch first, then compare a fresh strict source snapshot."""
 
         root = Path(root).resolve()
-        snapshot = snapshot if snapshot is not None else collect_source(root)
+        if root != Path(self.identity.canonical_root).resolve():
+            raise ValueError("root does not match this index handle's workspace identity")
+        try:
+            current = compute_workspace_identity(root)
+        except OSError as exc:
+            raise IndexUnavailable("workspace-identity-unavailable", str(exc)) from exc
+        if current.workspace_id != self.identity.workspace_id:
+            raise IndexUnavailable("workspace-identity-changed", "canonical identity changed")
+
         before_count = len(self.sql_trace)
+        # Order is part of the consistency protocol: base epoch -> strict scan.
         base = self.read_consistent_batch(self.identity.workspace_id)
-        rows = entries_for_snapshot(root, snapshot)
+        previous = base.state or {}
+        try:
+            snapshot = collect_source(root)
+            git_generation = int(previous.get("git_generation", 0))
+            if previous.get("git_head") != snapshot.git_context.head:
+                git_generation += 1
+            rows = entries_for_snapshot(root, snapshot, git_generation=git_generation)
+        except (OSError, ValueError, UnicodeError, SourceUnstableError) as exc:
+            raise IndexUnavailable("source-unstable", str(exc)) from exc
         candidate_digest = code_digest_from_entries(rows)
         equal = candidate_digest == snapshot.code_digest and len(rows) == snapshot.file_count
+        if not equal:
+            raise IndexUnavailable(
+                "candidate-digest-mismatch",
+                "candidate rows do not reproduce the strict snapshot digest",
+            )
         old = base.entry_map()
         upserts = tuple(
             row
@@ -544,6 +661,9 @@ class SourceIndex:
             if column not in {"epoch", "collection_generation"}
         )
         state = _state_for_epoch(self.identity, snapshot, base.state, epoch=base.epoch + 1)
+        collection_changed = base.state is None or bool(inserted or deletes)
+        if collection_changed:
+            state["collection_generation"] = int(previous.get("collection_generation", 0)) + 1
         write_transactions = 0
         epoch = base.epoch
         state_written = False
@@ -554,6 +674,7 @@ class SourceIndex:
                 upserts=upserts,
                 deletes=deletes,
                 state=state,
+                expected_entries=rows,
             )
             write_transactions = 1
             state_written = True
@@ -592,6 +713,19 @@ def _entry_changed(old: SourceEntryRow, new: SourceEntryRow) -> bool:
         new.content_sha256,
         new.hash_algorithm_version,
         new.git_generation,
+    )
+
+
+def _entry_signature(entry: SourceEntryRow) -> tuple[object, ...]:
+    return (
+        entry.kind,
+        entry.size,
+        entry.mtime_ns,
+        entry.file_id,
+        entry.mode,
+        entry.content_sha256,
+        entry.hash_algorithm_version,
+        entry.git_generation,
     )
 
 
@@ -639,21 +773,13 @@ def run_shadow(
     """Strict read plus one shadow comparison; never lets the index decide."""
 
     root_path = Path(root)
-    snapshot = collect_source(root_path)
     try:
         with open_source_index(
             root_path, cache_dir=cache_dir, busy_timeout_ms=busy_timeout_ms
         ) as index:
-            outcome = index.shadow_sync(root_path, snapshot=snapshot)
-    except IndexUnavailable as exc:
-        return ShadowRun(
-            code_digest=snapshot.code_digest,
-            file_count=snapshot.file_count,
-            equal=None,
-            outcome=None,
-            fallback_reason=exc.reason,
-        )
+            outcome = index.shadow_sync(root_path)
     except IndexConflict:
+        snapshot = collect_source(root_path)
         return ShadowRun(
             code_digest=snapshot.code_digest,
             file_count=snapshot.file_count,
@@ -661,9 +787,18 @@ def run_shadow(
             outcome=None,
             fallback_reason="epoch-conflict",
         )
+    except IndexUnavailable as exc:
+        snapshot = collect_source(root_path)
+        return ShadowRun(
+            code_digest=snapshot.code_digest,
+            file_count=snapshot.file_count,
+            equal=None,
+            outcome=None,
+            fallback_reason=exc.reason,
+        )
     return ShadowRun(
-        code_digest=snapshot.code_digest,
-        file_count=snapshot.file_count,
+        code_digest=outcome.code_digest,
+        file_count=outcome.file_count,
         equal=outcome.equal,
         outcome=outcome,
         fallback_reason=None,

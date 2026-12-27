@@ -91,6 +91,13 @@ def user_cache_dir() -> Path | None:
     return home / ".cache" / CACHE_DIRNAME
 
 
+def _is_within(path: Path, ancestor: Path) -> bool:
+    try:
+        return path == ancestor or path.is_relative_to(ancestor)
+    except ValueError:
+        return False
+
+
 def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> Path | None:
     """Return a cache directory guaranteed to be outside the source tree.
 
@@ -106,7 +113,12 @@ def safe_cache_dir(root: Path | str, *, cache_dir: Path | str | None = None) -> 
         root_resolved = Path(root).resolve()
     except OSError:
         return None
-    if resolved == root_resolved or resolved.is_relative_to(root_resolved):
+    if _is_within(resolved, root_resolved):
+        return None
+    # The source tree also includes the containing Git worktree.  Putting an
+    # index beside a nested workspace would dirty that outer repository.
+    git_root = _find_git_root(root_resolved)
+    if git_root is not None and _is_within(resolved, git_root.resolve()):
         return None
     return resolved
 
@@ -122,4 +134,19 @@ def index_database_path(
     base = safe_cache_dir(root, cache_dir=cache_dir)
     if base is None:
         return None
-    return base / INDEX_DIRNAME / f"{identity.workspace_id}.sqlite3"
+    database = base / INDEX_DIRNAME / f"{identity.workspace_id}.sqlite3"
+    try:
+        resolved_database = database.resolve()
+        root_resolved = Path(root).resolve()
+    except OSError:
+        return None
+    if _is_within(resolved_database, root_resolved):
+        return None
+    if identity.git_root is not None:
+        try:
+            git_resolved = Path(identity.git_root).resolve()
+        except OSError:
+            return None
+        if _is_within(resolved_database, git_resolved):
+            return None
+    return database
