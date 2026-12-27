@@ -237,6 +237,20 @@ def test_service_rejects_stale_manifest_and_binds_fresh_one(svc: SpecHelix) -> N
     assert result.digest == compute_fingerprint(svc.root, change_dir, manifest).digest
 
 
+def test_service_reports_unreadable_manifest_instead_of_trusting_old_one(
+    svc: SpecHelix,
+) -> None:
+    change_dir, manifest = _setup(svc)
+    events = FakeEvents()
+    service = fs.FingerprintService(svc.root, events=events)
+    service.compute(change_dir, manifest)
+    (change_dir / "change.json").unlink()
+    result = service.compute(change_dir, manifest, mode="fast")
+    assert result.effective_mode == "strict"
+    assert result.fallback_reason == "manifest-unreadable"
+    assert result.manifest_changed is True
+
+
 def test_handle_close_and_journal_wrap_are_explicit_fallbacks(
     svc: SpecHelix,
 ) -> None:
@@ -345,7 +359,7 @@ def test_real_usn_structural_changes_fall_back(
         service.clear_mirror()
         first_after = service.compute(change_dir, manifest, mode="fast")
         assert first_after.effective_mode == "strict"
-        assert first_after.fallback_reason == "cache-cold"
+        assert first_after.fallback_reason in {"concurrent-change", "path-set-changed"}
         second_after = service.compute(change_dir, manifest, mode="fast")
         assert second_after.effective_mode == "strict"
         assert second_after.fallback_reason == "cache-cold"
@@ -583,7 +597,10 @@ def test_replay_source_tolerates_only_unrelated_volume_generation_noise(
 
     monkeypatch.setattr(fs, "collect_source", collect_then_volume_moves)
     first = service.compute(change_dir, manifest, mode="fast")
-    assert first.effective_mode == "strict" and first.fallback_reason == "cache-cold"
+    assert first.effective_mode == "strict"
+    assert first.fallback_reason == (
+        "concurrent-change" if source_changed else "cache-cold"
+    )
     second = service.compute(change_dir, manifest, mode="fast")
     if source_changed:
         assert second.effective_mode == "strict"

@@ -145,14 +145,16 @@ class FingerprintService:
 
     def _fresh_manifest(
         self, change_dir: Path, manifest: ChangeManifest
-    ) -> tuple[ChangeManifest, bool]:
+    ) -> tuple[ChangeManifest, bool, str | None]:
         try:
             if self._workspace is None:
                 self._workspace = Workspace.load(self.root)
             fresh = self._workspace.read_manifest(change_dir)
         except (HelixError, OSError, ValueError):
-            return manifest, False
-        return fresh, fresh != manifest
+            return manifest, True, "manifest-unreadable"
+        if fresh != manifest:
+            return fresh, True, "manifest-changed"
+        return fresh, False, None
 
     def _sync(self) -> WatchPoint:
         try:
@@ -170,7 +172,9 @@ class FingerprintService:
         if mode not in ("strict", "fast"):
             raise ValueError("unknown mode")
         change_path = Path(change_dir).resolve()
-        fresh, manifest_changed = self._fresh_manifest(change_path, manifest)
+        fresh, manifest_changed, manifest_reason = self._fresh_manifest(
+            change_path, manifest
+        )
         if mode == "strict":
             return self._strict(
                 change_path,
@@ -184,7 +188,7 @@ class FingerprintService:
                 change_path,
                 fresh,
                 requested_mode="fast",
-                reason="manifest-changed",
+                reason=manifest_reason or "manifest-changed",
                 manifest_changed=True,
             )
         return self._fast(change_path, fresh)
@@ -324,8 +328,11 @@ class FingerprintService:
                 end.reason or start.reason or "watcher-untrusted"
             )
         result_reason = reason
-        if result_reason is None and requested_mode == "fast" and self._source is None:
-            result_reason = cache_reason or "cache-not-published"
+        if requested_mode == "fast" and self._source is None:
+            if result_reason in {None, "cache-cold"} and cache_reason is not None:
+                result_reason = cache_reason
+            elif result_reason is None:
+                result_reason = "cache-not-published"
         return FingerprintResult(
             fingerprint=fingerprint,
             requested_mode=requested_mode,
