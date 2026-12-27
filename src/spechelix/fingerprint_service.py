@@ -481,7 +481,6 @@ class FingerprintService:
         end = self._sync()
         if (
             not end.trusted
-            or end.generation != boundary
             or end.instance != start.instance
             or not self._root_unchanged()
             or not self._git_token_matches()
@@ -489,8 +488,36 @@ class FingerprintService:
             return self._strict(
                 change_dir, manifest, requested_mode="fast", reason="concurrent-change"
             )
+        final_generation = end.generation
+        if end.generation != boundary:
+            if not bool(getattr(self.events, "supports_generation_replay", False)):
+                return self._strict(
+                    change_dir, manifest, requested_mode="fast", reason="concurrent-change"
+                )
+            try:
+                after = self.events.changes_since(boundary)
+            except Exception:
+                return self._strict(
+                    change_dir, manifest, requested_mode="fast", reason="event-source-error"
+                )
+            if after.gap or after.collection_uncertain or after.paths:
+                return self._strict(
+                    change_dir,
+                    manifest,
+                    requested_mode="fast",
+                    reason=after.reason or "concurrent-change",
+                )
+            if not self._root_unchanged() or not self._git_token_matches():
+                return self._strict(
+                    change_dir, manifest, requested_mode="fast", reason="concurrent-change"
+                )
+            final_generation = (
+                after.through_generation
+                if after.through_generation is not None
+                else end.generation
+            )
         self._source = source
-        self._generation = end.generation
+        self._generation = final_generation
         self._instance = end.instance
         return FingerprintResult(
             fingerprint=fingerprint,
@@ -499,7 +526,7 @@ class FingerprintService:
             hit_source="incremental-rehash" if rehashed else "mirror-reuse",
             fallback_reason=None,
             watcher_instance=end.instance,
-            watcher_generation=end.generation,
+            watcher_generation=final_generation,
             watcher_continuous=True,
             rehashed_files=rehashed,
             git_audit_stale=True,

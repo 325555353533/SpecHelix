@@ -609,3 +609,31 @@ def test_replay_source_tolerates_only_unrelated_volume_generation_noise(
         assert second.effective_mode == "fast"
         assert second.hit_source == "mirror-reuse"
         assert second.watcher_generation == 2
+
+
+def test_fast_replay_ignores_unrelated_volume_noise_after_bind(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_dir, manifest = _setup(svc)
+    (svc.root / "app.py").write_text("a\n", encoding="utf-8")
+    events = FakeEvents()
+    events.supports_generation_replay = True  # type: ignore[attr-defined]
+    service = fs.FingerprintService(svc.root, events=events)
+    service.compute(change_dir, manifest, mode="fast")
+    original_bind = fs.bind_change
+    armed = [False]
+
+    def bind_then_volume_moves(*args, **kwargs):
+        result = original_bind(*args, **kwargs)
+        if armed[0]:
+            armed[0] = False
+            events.generation = 2
+            events.changes = fs.EventChanges(through_generation=2)
+        return result
+
+    monkeypatch.setattr(fs, "bind_change", bind_then_volume_moves)
+    armed[0] = True
+    fast = service.compute(change_dir, manifest, mode="fast")
+    assert fast.effective_mode == "fast"
+    assert fast.hit_source == "mirror-reuse"
+    assert fast.watcher_generation == 2
