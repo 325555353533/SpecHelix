@@ -327,6 +327,18 @@ def test_phase_progression_draft_specified_planned_in_progress_implemented_verif
     assert svc.check("phases")[0].phase == "verified"
 
 
+def test_set_task_changes_only_the_checkbox_byte(svc: SpecHelix) -> None:
+    svc.new_change("line-endings", "Line endings", track="light", capabilities=["auth"], author="Alice")
+    path = cdir(svc.root, "line-endings") / "tasks.md"
+    original = b"# Tasks\r\n\n  - [ ] T001 [FR-001] Real task\r\nNo final newline"
+    path.write_bytes(original)
+    report = svc.set_task("line-endings", "T001")
+    assert report.tasks_done() == 1
+    assert path.read_bytes() == original.replace(b"[ ]", b"[x]")
+    svc.set_task("line-endings", "T001", done=False)
+    assert path.read_bytes() == original
+
+
 def test_in_progress_phase_with_second_open_task(svc: SpecHelix) -> None:
     svc.new_change("two-steps", "Two tasks", track="standard", capabilities=["auth"], author="Alice")
     populate_single(

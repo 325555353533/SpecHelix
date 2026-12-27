@@ -592,7 +592,8 @@ class SpecHelix:
             tasks_path = cdir / "tasks.md"
             if not tasks_path.is_file():
                 raise HelixError(f"tasks.md is missing in change '{change_id}'.")
-            text = tasks_path.read_text(encoding="utf-8")
+            with tasks_path.open(encoding="utf-8", newline="") as handle:
+                text = handle.read()
             updated = set_task_checkbox(text, task_id, done)
             atomic_write_text(tasks_path, updated)
             return evaluate_change(self.ws, change_id)

@@ -93,6 +93,26 @@ def test_set_task_checkbox_preserves_crlf_and_other_content() -> None:
         set_task_checkbox("No tasks here\n", "T001", True)
 
 
+def test_set_task_checkbox_ignores_commented_examples_when_counting_matches() -> None:
+    example = "<!--\n- [ ] T001 [FR-001] Example\n-->\n"
+    task = "- [ ] T001 [FR-001] Real task\n"
+    with pytest.raises(HelixError, match="found 0"):
+        set_task_checkbox(example, "T001", True)
+    assert set_task_checkbox(example + task, "T001", True) == example + task.replace("[ ]", "[x]")
+    with pytest.raises(HelixError, match="found 2"):
+        set_task_checkbox(example + task + task, "T001", True)
+
+
+def test_set_task_checkbox_preserves_inline_comments_and_their_brackets() -> None:
+    prefix = "<!-- [ ] example -->  - ["
+    suffix = "] T001 [FR-001] Real <!-- detail --> task"
+    text = prefix + " " + suffix
+    done = set_task_checkbox(text, "T001", True)
+    assert done == prefix + "x" + suffix
+    assert parse_tasks(done)[0][0].done
+    assert set_task_checkbox(done, "T001", False) == text
+
+
 def test_parse_gates_document_valid_and_schema_errors() -> None:
     good = {
         "schema_version": 2,
