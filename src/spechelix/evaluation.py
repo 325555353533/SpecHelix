@@ -28,7 +28,7 @@ from .models import (
     ReviewStatus,
 )
 from .policy import SECTION_TITLES, TRACK_POLICY, validate_track_history
-from .reporting import result_is_green, validate_report_file
+from .reporting import result_is_green, validate_report_bytes
 from .specs import (
     CanonicalSpec,
     DeltaSpec,
@@ -36,7 +36,7 @@ from .specs import (
     parse_canonical,
     parse_delta,
 )
-from .util import read_text, sha256_file, validate_capability
+from .util import read_text, sha256_bytes, sha256_file, validate_capability
 from .workspace import Workspace
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -943,7 +943,13 @@ def _evaluate_gate_evidence(
     ):
         return invalid("missing or mismatched structured report metadata")
     report_file = cdir / gate.report_path
-    actual_report_sha = sha256_file(report_file) if report_file.is_file() else None
+    # Bind the counts and the digest to one read, even if a runner replaces
+    # the report while a read-only check is in progress.
+    try:
+        report_bytes = report_file.read_bytes() if report_file.is_file() else None
+    except OSError as exc:
+        return invalid(f"cannot read structured report {gate.report_path}: {exc}")
+    actual_report_sha = sha256_bytes(report_bytes) if report_bytes is not None else None
     recorded_report_sha = report_meta.get("sha256")
     if recorded_report_sha is None:
         if actual_report_sha is not None:
@@ -955,7 +961,7 @@ def _evaluate_gate_evidence(
     else:
         # Re-parse the report and compare it with the counts recorded in the
         # evidence file. Editing only evidence counts/passed flags is detected.
-        parsed_counts, parsed_error = validate_report_file(report_file, gate.report_format)
+        parsed_counts, parsed_error = validate_report_bytes(report_bytes, gate.report_format)
         if parsed_error or parsed_counts is None:
             # A normal failed proof may legitimately record an invalid report.
             # Claiming a passing/green result alongside such a report is invalid.
