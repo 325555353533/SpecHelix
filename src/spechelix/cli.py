@@ -61,8 +61,13 @@ def _print_report_issues(report: Any, *, max_issues: int | None = None) -> None:
 
 
 def _resolve_root(args: argparse.Namespace, *, for_init: bool = False) -> Path:
-    if args.root:
-        return Path(args.root).resolve()
+    if args.root is not None:
+        if not args.root:
+            raise HelixError("-C/--root cannot be empty. Use '.' for the current directory.")
+        root = Path(args.root).resolve()
+        if root.exists() and not root.is_dir():
+            raise HelixError(f"-C/--root must name a directory: {root}")
+        return root
     start = Path.cwd()
     if for_init:
         return start

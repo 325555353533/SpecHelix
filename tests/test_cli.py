@@ -253,6 +253,35 @@ def test_cli_can_init_from_cwd_and_discover_parent_workspace(tmp_path: Path) -> 
     assert proc.returncode == 2 and "not initialized" in proc.stderr
 
 
+def test_empty_explicit_root_never_writes_to_the_discovered_project(svc: SpecHelix) -> None:
+    nested = svc.root / "src"
+    nested.mkdir()
+    proc = run_cli_unrooted(nested, "-C", "", "new", "misplaced", "--title", "Wrong project")
+    assert not cdir(svc.root, "misplaced").exists()
+    assert proc.returncode == 2 and "--root" in proc.stderr
+
+    proc = run_cli_unrooted(nested, "--diagnostics", "--root=", "init", "--json")
+    assert not (nested / ".spechelix").exists()
+    assert proc.returncode == 2 and not proc.stdout
+    assert "--root" in proc.stderr
+    assert json.loads(proc.stderr.splitlines()[-1])["fingerprint_diagnostics"]["compute_calls"] == 0
+
+    proc = run_cli_unrooted(nested, "status", "--json")
+    assert proc.returncode == 0 and json.loads(proc.stdout)["project"] == svc.ws.project
+
+
+def test_explicit_root_rejects_a_file_but_allows_a_new_directory(tmp_path: Path) -> None:
+    path = tmp_path / "notes.txt"
+    path.write_text("keep", encoding="utf-8")
+    proc = run_cli_unrooted(tmp_path, "--root", str(path), "init")
+    assert proc.returncode == 2 and "--root" in proc.stderr and "Traceback" not in proc.stderr
+    assert path.read_text(encoding="utf-8") == "keep"
+
+    root = tmp_path / "new project" / "nested"
+    proc = run_cli_unrooted(tmp_path, "-C", str(root), "init", "--json")
+    assert proc.returncode == 0 and Path(json.loads(proc.stdout)["root"]) == root.resolve()
+
+
 def test_failure_tail_is_shown_for_human_prove(svc: SpecHelix) -> None:
     root = svc.root
     svc.new_change("tail", "Tail", track="light", capabilities=["auth"], author="Alice")
