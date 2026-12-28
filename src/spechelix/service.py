@@ -1112,6 +1112,23 @@ class SpecHelix:
             results.append(result)
             if stop_remaining:
                 break
+        # A later gate can clean the report directory or reuse an earlier path.
+        # The last gate already rechecked its own bytes before returning.
+        for earlier in results[:-1]:
+            if not earlier["passed"]:
+                continue
+            path = earlier["report_path"]
+            report = self.ws.root / path
+            try:
+                current_sha = sha256_file(report) if report.is_file() else None
+            except OSError:
+                current_sha = None
+            if current_sha != earlier["report_sha256"]:
+                earlier["passed"] = False
+                earlier["detail"] = (
+                    f"Report {path} changed or became unreadable during a later gate. "
+                    "Use separate report paths and preserve earlier reports."
+                )
         return {
             "change": manifest.id,
             "passed": all(item["passed"] for item in results),

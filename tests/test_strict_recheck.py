@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import cdir, populate_single, set_tasks, wrapped_gate_command
+from conftest import cdir, command_for, populate_single, run_cli, set_tasks, wrapped_gate_command
 
 from spechelix import service as service_module
 from spechelix.errors import HelixError
@@ -78,6 +78,51 @@ def test_prove_strictly_rechecks_before_and_after_each_of_five_gates(
         before, after = states[index], states[index + 1]
         assert before.fingerprint.digest == after.fingerprint.digest
         assert before.manifest == after.manifest
+
+
+@pytest.mark.parametrize("case", ["cleanup", "shared-path"])
+def test_prove_catches_earlier_report_lost_during_a_later_gate(svc: SpecHelix, case: str) -> None:
+    change_id = "report-recheck"
+    _five_gate_light_change(svc, change_id)
+    base = cdir(svc.root, change_id)
+    path = base / "gates.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["gates"] = document["gates"][:2]
+    g1, g2 = document["gates"]
+    first = (base / g1["report"]["path"]).relative_to(svc.root).as_posix()
+    second = svc.root / "second.py"
+    if case == "cleanup":
+        g2["command"] = wrapped_gate_command(svc.root, "second.py", change_id, "g2")
+        second.write_text(f"from pathlib import Path\nPath({first!r}).unlink()\n", encoding="utf-8")
+    else:
+        # Each gate writes a valid green report, but with different counts.
+        g2["command"] = command_for("second.py")
+        g2["report"] = g1["report"]
+        counts = json.dumps({
+            "schema_version": 1, "tests_run": 2, "tests_passed": 2,
+            "tests_failed": 0, "tests_errors": 0, "tests_skipped": 0,
+        })
+        second.write_text(
+            f"from pathlib import Path\nPath({first!r}).write_text({counts!r}, encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    proof = run_cli(svc.root, "prove", change_id, "--all", "--json")
+    assert proof.returncode == 1, proof.stderr
+    payload = json.loads(proof.stdout)
+    assert not payload["passed"]
+    earlier, later = payload["results"]
+    assert not earlier["passed"] and earlier["exit_code"] == 0
+    assert first in earlier["detail"]
+    assert later["passed"]
+    assert not svc.check(change_id)[0].verified
+
+    g2["command"] = wrapped_gate_command(svc.root, "check.py", change_id, "g2")
+    g2["report"] = {"format": "spechelix-json", "path": "evidence/reports/g2.json"}
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert svc.prove(change_id)["passed"]
+    assert svc.check(change_id)[0].verified
 
 
 def _mutation_script(change_id: str, kind: str) -> str:
