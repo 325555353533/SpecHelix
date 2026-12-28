@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from conftest import (
     cdir,
     populate_single,
@@ -45,6 +46,20 @@ def test_init_via_cli_json_and_duplicate_guard(tmp_path: Path) -> None:
     assert proc.returncode == 0
     assert "codex" in _json_output(proc)["adapters"]
     assert (root / ".agents" / "skills" / "spechelix" / "SKILL.md").is_file()
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252", "gbk", "utf-8"])
+def test_json_preserves_unicode_titles_in_redirected_output(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
+    title = "五人房间 🎮"
+    svc.new_change("lobby", title, track="light", capabilities=["lobby"], author="Alice")
+    monkeypatch.setenv("PYTHONIOENCODING", encoding)
+    proc = run_cli(svc.root, "status", "--json")
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["active_changes"][0]["title"] == title
+    if encoding == "utf-8":
+        assert title in proc.stdout
 
 
 def test_full_standard_lifecycle_through_cli(svc: SpecHelix) -> None:

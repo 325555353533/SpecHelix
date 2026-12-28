@@ -24,7 +24,11 @@ from .util import find_project_root
 
 
 def _emit_json(value: Any) -> None:
-    print(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True))
+    # Legacy output encodings can silently replace characters with '?'. JSON
+    # escapes preserve the original values without changing UTF-8 output.
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    escape = encoding.lower() not in {"utf-8", "utf8"}
+    print(json.dumps(value, ensure_ascii=escape, indent=2, sort_keys=True))
 
 
 def _print_steps(steps: list[str], *, limit: int | None = None) -> None:
