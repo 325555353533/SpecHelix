@@ -414,6 +414,55 @@ def test_archive_blocks_invalid_other_canonical_and_global_duplicate(svc: SpecHe
         svc.archive("dup-across")
 
 
+@pytest.mark.parametrize(
+    ("req_id", "ac_id", "collision"),
+    [("FR-001", "AC-003.1", "FR-001"), ("FR-003", "AC-001.1", "AC-001.1")],
+)
+def test_check_includes_unchanged_requirements_in_touched_capabilities(
+    svc: SpecHelix, req_id: str, ac_id: str, collision: str
+) -> None:
+    make_verified(svc, "seed", capability="auth", track="light")
+    svc.archive("seed")
+    svc.new_change("extend", "Extend both", track="light", capabilities=["auth", "billing"])
+    populate_single(
+        svc, "extend", track="light", capability="auth", req_id="FR-002",
+        gate_acceptance=["AC-002.1", ac_id],
+        tasks_text=f"- [x] T001 [FR-002, {req_id}] Extend both capabilities\n",
+    )
+    billing = cdir(svc.root, "extend") / "specs" / "billing" / "spec.md"
+    write_utf8(
+        billing, f"## ADDED\n### {req_id} Tax\nInvoices MUST show tax.\n"
+        f"#### {ac_id} Display\nGiven an invoice, When opened, Then tax is shown.\n",
+    )
+    assert svc.prove("extend")["passed"]
+    report = svc.check("extend")[0]
+    assert not report.can_archive and not report.canonical_ready
+    assert len(report.errors) == 1
+    assert report.errors[0].code == "cross-capability-duplicate"
+    assert collision in report.errors[0].message and "auth" in report.errors[0].message
+
+
+def test_check_allows_an_acceptance_id_released_by_a_modified_requirement(svc: SpecHelix) -> None:
+    make_verified(svc, "seed", capability="auth", track="light")
+    svc.archive("seed")
+    svc.new_change("move", "Move one scenario", track="standard", capabilities=["auth", "billing"], author="Alice")
+    populate_single(
+        svc, "move", capability="billing", req_id="FR-002", ac_id="AC-001.1",
+        gate_acceptance=["AC-001.1", "AC-001.2"],
+        tasks_text="- [x] T001 [FR-001, FR-002] Move scenario\n",
+    )
+    write_utf8(
+        cdir(svc.root, "move") / "specs" / "auth" / "spec.md",
+        "## MODIFIED\n### FR-001 Expiry\nSessions MUST expire.\n"
+        "#### AC-001.2 Timeout\nGiven a session, When idle, Then it expires.\n",
+    )
+    assert svc.prove("move")["passed"]
+    finish_reviews(svc, "move")
+    assert svc.check("move")[0].can_archive
+    svc.archive("move")
+    assert svc.doctor()["ok"]
+
+
 # --------------------------------------------------------------------- doctor and archive integrity
 
 
