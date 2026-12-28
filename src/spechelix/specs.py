@@ -16,8 +16,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .util import strip_html_comments
-
 REQ_ID_PATTERN = r"[A-Z][A-Z0-9]*-\d+"
 AC_ID_PATTERN = r"AC-[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*"
 CAPABILITY_PATTERN = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
@@ -30,6 +28,8 @@ _AC_HEADING = re.compile(
 )
 _DELTA_SECTION = re.compile(r"^##\s+(ADDED|MODIFIED|REMOVED)(?:\s+Requirements)?\s*$", re.I)
 _CANONICAL_SECTION = re.compile(r"^##\s+Requirements\s*$", re.I)
+_CODE_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_HTML_COMMENT = re.compile(r"<!--.*?(-->|$)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +147,14 @@ def _parse_sections(
     ac: _DraftAcceptance | None = None
     target: list[Requirement] | None = None
     saw_delta_section = False
+    fence: str | None = None
+    fence_line = 0
+    in_comment = False
+
+    def remove_comment(match: re.Match[str]) -> str:
+        nonlocal in_comment
+        in_comment = not match[1]
+        return ""
 
     def finish_requirement() -> None:
         nonlocal req, ac
@@ -186,15 +194,31 @@ def _parse_sections(
         req = None
         ac = None
 
-    for line_no, raw in enumerate(strip_html_comments(text), start=1):
+    for line_no, raw in enumerate(text.splitlines(), start=1):
+        # Only prose can start a comment. A literal <!-- in an example must
+        # not hide the closing fence or the rest of the spec.
+        if fence is None:
+            if in_comment:
+                _, end, raw = raw.partition("-->")
+                in_comment = not end
+            raw = _HTML_COMMENT.sub(remove_comment, raw)
         line = raw.rstrip()
         stripped = line.strip()
 
-        if line.startswith("# "):
+        # Keep fenced examples in the body. A heading or a Python comment
+        # inside an example must not end the current requirement.
+        marker = _CODE_FENCE.match(line)
+        if fence is not None:
+            if marker and marker[1].startswith(fence) and not marker[2]:
+                fence = None
+        elif marker and (marker[1].startswith("~") or "`" not in marker[2]):
+            fence = marker[1]
+            fence_line = line_no
+        elif line.startswith("# "):
             finish_requirement()
             continue
 
-        if line.startswith("## ") and not line.startswith("### "):
+        elif line.startswith("## ") and not line.startswith("### "):
             finish_requirement()
             target = None
             section = None
@@ -213,7 +237,7 @@ def _parse_sections(
                     issues.append(f"line {line_no}: unknown delta section: {stripped}")
             continue
 
-        if line.startswith("### ") and not line.startswith("#### "):
+        elif line.startswith("### ") and not line.startswith("#### "):
             finish_requirement()
             match = _REQ_HEADING.match(stripped)
             if not match:
@@ -238,7 +262,7 @@ def _parse_sections(
             ac = None
             continue
 
-        if line.startswith("#### "):
+        elif line.startswith("#### "):
             match = _AC_HEADING.match(stripped)
             if req is None:
                 if not match or not stripped.startswith("#### "):
@@ -262,6 +286,8 @@ def _parse_sections(
         elif req is not None:
             req.statement_lines.append(line)
 
+    if fence is not None:
+        issues.append(f"line {fence_line}: unclosed code fence")
     finish_requirement()
 
     if mode == "delta":
