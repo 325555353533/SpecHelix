@@ -777,7 +777,21 @@ class SpecHelix:
                     accepted.append(rid)
             accepted_set = set(accepted)
 
+            def read_canonical(cap: str) -> bytes | None:
+                path = self.ws.canonical_path(cap)
+                try:
+                    if path.exists() and not path.is_file():
+                        raise OSError("expected a regular file")
+                    return path.read_bytes()
+                except FileNotFoundError:
+                    return None
+                except OSError as exc:
+                    raise HelixError(
+                        f"Cannot rebase: failed to read canonical spec '{cap}': {exc}", exit_code=1
+                    ) from exc
+
             overlap_ids: list[str] = []
+            canonical_snapshots: dict[str, bytes | None] = {}
             for cap in caps:
                 delta_path = cdir / "specs" / cap / "spec.md"
                 delta, delta_issues = parse_delta(delta_path.read_text(encoding="utf-8"), cap)
@@ -786,11 +800,14 @@ class SpecHelix:
                         f"Cannot rebase while delta '{cap}' is invalid: {'; '.join(delta_issues)}",
                         exit_code=1,
                     )
+                # The overlap decision, new hash and saved snapshot must describe
+                # exactly the same revision, even if another change is archiving.
+                current_bytes = read_canonical(cap)
+                canonical_snapshots[cap] = current_bytes
                 touched = [req.id for req in (*delta.modified, *delta.removed)]
                 if not touched:
                     continue
                 snapshot_path = cdir / "baseline" / f"{cap}.md"
-                current_path = self.ws.canonical_path(cap)
                 base_spec: CanonicalSpec | None = None
                 current_spec: CanonicalSpec | None = None
                 if snapshot_path.is_file():
@@ -802,9 +819,9 @@ class SpecHelix:
                             f"Cannot rebase safely: baseline snapshot for '{cap}' is invalid: {'; '.join(base_issues)}",
                             exit_code=1,
                         )
-                if current_path.is_file():
+                if current_bytes is not None:
                     current_spec, current_issues = parse_canonical(
-                        current_path.read_text(encoding="utf-8"), cap
+                        current_bytes.decode("utf-8"), cap
                     )
                     if current_issues:
                         raise HelixError(
@@ -851,11 +868,10 @@ class SpecHelix:
             old_manifest_bytes = (cdir / "change.json").read_bytes()
             old_snapshots: dict[str, bytes | None] = {}
             new_baseline: dict[str, str | None] = {}
-            for cap in caps:
+            for cap, data in canonical_snapshots.items():
                 snapshot_path = cdir / "baseline" / f"{cap}.md"
                 old_snapshots[cap] = snapshot_path.read_bytes() if snapshot_path.is_file() else None
-                path = self.ws.canonical_path(cap)
-                new_baseline[cap] = sha256_file(path) if path.is_file() else None
+                new_baseline[cap] = _sha256_bytes(data) if data is not None else None
 
             now = utc_now()
             history = (
@@ -878,12 +894,20 @@ class SpecHelix:
                 history=history,
                 schema_version=manifest.schema_version,
             )
+            # Check all capabilities before writing any snapshots. Later edits
+            # still leave a stale baseline, never an unchecked accepted revision.
+            for cap, data in canonical_snapshots.items():
+                if read_canonical(cap) != data:
+                    raise HelixError(
+                        f"Cannot rebase: canonical spec '{cap}' changed during rebase. "
+                        "Review the latest spec and retry. No baseline files were written.",
+                        exit_code=1,
+                    )
             try:
-                for cap in caps:
+                for cap, data in canonical_snapshots.items():
                     snapshot_path = cdir / "baseline" / f"{cap}.md"
-                    current_path = self.ws.canonical_path(cap)
-                    if current_path.is_file():
-                        atomic_write_bytes(snapshot_path, current_path.read_bytes())
+                    if data is not None:
+                        atomic_write_bytes(snapshot_path, data)
                     else:
                         snapshot_path.unlink(missing_ok=True)
                 self.ws.write_manifest(cdir, updated)
