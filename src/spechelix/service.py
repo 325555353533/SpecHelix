@@ -1677,7 +1677,7 @@ class SpecHelix:
                 raw_gates = json.loads(gates_path.read_text(encoding="utf-8"))
                 if isinstance(raw_gates, dict):
                     schema = raw_gates.get("schema_version")
-            except (OSError, json.JSONDecodeError):
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 schema = None
             schema_key = (
                 str(schema)
