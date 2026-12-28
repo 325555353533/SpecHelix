@@ -19,7 +19,7 @@
 - **PR-06 有界捕获门禁输出**：新增 `capture.py`（64 KiB 固定块、增量 SHA-256/字节/行计数、有界 head/tail 各 4000 解码字符）与 `runner.py`（stdout/stderr 各一读取线程、主线程管理退出/超时/清理/排空、10 秒清理总期限）。行数与旧 `str.splitlines()`、尾部与 `text[-4000:]` 逐项保持一致；UTF-8 跨块、CRLF、无尾换行与超长单行均有回归。
 - **进程树与失败关闭**：Windows 探针确认 `communicate(timeout)` 不覆盖后代持管道（旧路径实测等待 60.2 秒）、已退出根 PID 的 `taskkill /T` 无法杀后代，因此改为挂起启动→加入带 `KILL_ON_JOB_CLOSE` 的 Job Object→恢复线程；POSIX 继续使用独立进程组。读线程异常、取消、清理到期或 Job 失败都会令 `capture_complete=false`，即使退出 0 且结构化报告 green 也不得通过；`check` 会拒绝声称通过但捕获不完整的证据。
 - **证据兼容与口径**：保留旧扁平字段，新增 `stdout_head/stderr_head`、截断标记、`capture_complete`、`capture_version=1`、失败时的 `capture_error`；`launch_error` 单列。超时/启动说明不再拼入原始 stderr 字节摘要，因此新旧证据的摘要口径不同；缺少新字段的旧证据与旧归档仍可读取。CLI 失败尾部展示兼容旧证据，并对不完整捕获给出明确提示。
-- **1GB 本地慢测（Windows 11 / CPython 3.12.10）**：单流 stdout 1,000,000,000 字节（7.639s）、双流 stdout/stderr 各 1,000,000,000 字节交错（47.029s）；外部已知块增量计算的 SHA-256、字节/行数、首尾全部一致。父进程峰值 36.30–36.46 MiB，较空门禁增量 −0.16～0.00 MiB，低于 256,000,000 字节（244.14 MiB）判定线；探针脚本只持有 1,000,000 字节块。原始证据见 `D:\d盘\spechelix-runs\pr-06\run-01\`。
+- **1GB 本地慢测（Windows 11 / CPython 3.12.10）**：单流 stdout 1,000,000,000 字节（8.552s）、双流 stdout/stderr 各 1,000,000,000 字节交错（37.193s）；外部已知块增量计算的 SHA-256、字节/行数、首尾全部一致。父进程峰值 35.08–35.12 MiB，较空门禁增量 −0.04～0.00 MiB，低于 256,000,000 字节（244.14 MiB）判定线；探针脚本只持有 1,000,000 字节块。原始证据见 `D:\d盘\spechelix-runs\pr-06\run-01\`。
 - 后续 PR 仍需完成 argv/env、gates schema 3 迁移和归档事务日志等工作。
 
 ## [0.4.0] — 2026-12-26（迭代三：修复复评阻断与发布收口）
