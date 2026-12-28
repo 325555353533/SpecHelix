@@ -361,6 +361,13 @@ def merge_delta(
     return CanonicalSpec(capability=delta.capability, requirements=tuple(items)), []
 
 
+def _render_heading(prefix: str, identifier: str, title: str) -> str:
+    # The reader consumes one optional delimiter after the ID. Make it
+    # explicit when the title itself starts with one, e.g. "FR-001: --help".
+    separator = ": " if title.startswith(("-", ":", "\u2013", "\u2014")) else " "
+    return f"{prefix} {identifier}{separator}{title}".rstrip()
+
+
 def render_canonical(spec: CanonicalSpec) -> str:
     """Render a canonical spec in the stable, machine-readable grammar."""
 
@@ -370,11 +377,11 @@ def render_canonical(spec: CanonicalSpec) -> str:
         return "\n".join(lines).rstrip() + "\n"
 
     for requirement in spec.requirements:
-        lines.append(f"### {requirement.id} {requirement.title}".rstrip())
+        lines.append(_render_heading("###", requirement.id, requirement.title))
         lines.append(requirement.statement.strip())
         lines.append("")
         for acceptance in requirement.acceptance:
-            lines.append(f"#### {acceptance.id} {acceptance.title}".rstrip())
+            lines.append(_render_heading("####", acceptance.id, acceptance.title))
             lines.append(acceptance.body.strip())
             lines.append("")
     return "\n".join(lines).rstrip() + "\n"

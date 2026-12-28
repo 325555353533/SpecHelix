@@ -80,6 +80,35 @@ def test_parse_canonical_reads_requirements_and_acceptance() -> None:
     assert spec.acceptance_ids() == ["AC-001.1", "AC-002.1"]
 
 
+@pytest.mark.parametrize("title", ["--dry-run", "-x option", ":id parameter", "—", "\u2013 range"])
+def test_titles_starting_with_separator_roundtrip_after_merge(title: str) -> None:
+    delta, issues = parse_delta(
+        f"## ADDED\n### FR-123: {title}\nThe CLI MUST accept the argument.\n"
+        f"#### AC-123.1 — {title}\nGiven a command, When run, Then it succeeds.\n",
+        "cli",
+    )
+    assert issues == []
+    merged, issues = merge_delta(None, delta)
+    assert merged is not None and issues == []
+    rendered = render_canonical(merged)
+    reparsed, issues = parse_canonical(rendered, "cli")
+    assert issues == []
+    assert reparsed.requirements[0].title == title
+    assert reparsed.requirements[0].acceptance[0].title == title
+    assert render_canonical(reparsed) == rendered
+
+
+def test_ordinary_titles_keep_the_existing_canonical_spelling() -> None:
+    source = CANONICAL.replace("FR-001 Session", "FR-001 - Session").replace(
+        "AC-001.1 Expired", "AC-001.1: Expired"
+    )
+    parsed, issues = parse_canonical(source, "auth")
+    assert issues == []
+    rendered = render_canonical(parsed)
+    assert "### FR-001 Session expiry\n" in rendered
+    assert "#### AC-001.1 Expired token is rejected\n" in rendered
+
+
 def test_render_canonical_roundtrips_and_is_stable() -> None:
     spec, _ = parse_canonical(CANONICAL, "auth")
     rendered = render_canonical(spec)
