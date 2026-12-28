@@ -136,6 +136,42 @@ def test_full_human_lifecycle_and_archive_json(
     assert code == 0 and json.loads(out)["ok"] is True and json.loads(out)["archived_changes"] == 2
 
 
+def test_strict_check_reports_warning_failure_only_for_the_affected_change(
+    capsys: pytest.CaptureFixture[str], svc: SpecHelix
+) -> None:
+    make_verified(svc, "clean", track="light", capability="messages", req_id="FR-002")
+    make_verified(svc, "minor")
+    svc.record_review(
+        "minor",
+        reviewer="Bob",
+        mode="independent",
+        verdict="pass",
+        notes="Acceptance met with one naming suggestion.",
+        findings=[{"id": "F1", "severity": "minor", "summary": "Rename the helper for clarity."}],
+    )
+
+    code, out, _ = invoke(capsys, svc.root, "check")
+    assert code == 0 and "[OK] minor" in out
+    code, out, _ = invoke(capsys, svc.root, "check", "--strict")
+    assert code == 1 and "[OK] clean" in out and "[FAIL] minor" in out
+    assert "--strict" in out and "open-minor-findings" in out
+
+    code, out, _ = invoke(capsys, svc.root, "check", "--strict", "--json")
+    result = json.loads(out)
+    assert code == 1 and not result["ok"]
+    changes = {change["id"]: change for change in result["changes"]}
+    assert "spechelix archive clean" in changes["clean"]["next_steps"][0]
+    minor = changes["minor"]
+    assert minor["verified"] and minor["can_archive"]
+    assert "spechelix check minor --strict" in minor["next_steps"][0]
+    assert "spechelix archive minor" not in " ".join(minor["next_steps"])
+
+    # A warning must not displace existing steps for a change with errors.
+    svc.set_task("minor", "T001", done=False)
+    code, out, _ = invoke(capsys, svc.root, "check", "minor", "--strict", "--json")
+    assert code == 1 and "T001" in json.loads(out)["changes"][0]["next_steps"][0]
+
+
 def test_trace_on_fresh_change_and_stale_note(
     capsys: pytest.CaptureFixture[str], svc: SpecHelix
 ) -> None:

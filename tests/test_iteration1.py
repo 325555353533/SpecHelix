@@ -658,6 +658,36 @@ def test_zero_exit_with_skipped_zero_or_failed_report_never_passes(tmp_path: Pat
     assert svc.check("junit-green")[0].verified
 
 
+def test_unknown_junit_encoding_keeps_failed_proof_readable_in_cli(svc: SpecHelix) -> None:
+    change_id = "junit-encoding"
+    report = f".spechelix/changes/{change_id}/evidence/reports/tests.xml"
+    xml = (
+        '<?xml version="1.0" encoding="unknown-charset"?>'
+        '<testsuite tests="1" failures="0" errors="0"><testcase name="one"/></testsuite>'
+    )
+    script = f"from pathlib import Path\nPath({report!r}).write_text({xml!r}, encoding='utf-8')\n"
+    _write_direct_gate(svc, change_id, script, report_format="junit-xml", report_name="tests.xml")
+
+    proof = run_cli(svc.root, "prove", change_id, "--all", "--json")
+    assert proof.returncode == 1, proof.stderr
+    result = json.loads(proof.stdout)["results"][0]
+    assert result["exit_code"] == 0 and result["passed"] is False
+
+    # A fresh CLI process must be able to re-parse the report and explain the failure.
+    check = run_cli(svc.root, "check", change_id, "--json")
+    assert check.returncode == 1 and check.stdout, check.stderr
+    change = json.loads(check.stdout)["changes"][0]
+    assert "gate-failed" in {issue["code"] for issue in change["issues"]}
+    assert "JUnit XML report cannot be parsed" in result["result_error"]
+    assert change["gate_statuses"][0]["detail"] == result["result_error"]
+
+    write_utf8(svc.root / f"{change_id}_gate.py", script.replace("unknown-charset", "utf-8"))
+    assert svc.prove(change_id)["passed"] is True
+    check = run_cli(svc.root, "check", change_id, "--json")
+    assert check.returncode == 0, check.stderr
+    assert json.loads(check.stdout)["changes"][0]["verified"] is True
+
+
 def test_report_file_tampering_after_proof_is_detected(svc: SpecHelix) -> None:
     root = svc.root
     svc.new_change("report-tamper", "Report tamper", track="light", capabilities=["auth"], author="Alice")
