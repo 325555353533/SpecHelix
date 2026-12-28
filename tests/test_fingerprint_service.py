@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -344,7 +343,6 @@ def test_check_fast_retries_when_active_change_set_changes(
     assert calls[0] == 3
 
 
-@pytest.mark.skipif(os.name != "nt", reason="NTFS USN journal is Windows-only")
 def test_fast_path_does_not_depend_on_persistent_source_index(
     svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
 ) -> None:

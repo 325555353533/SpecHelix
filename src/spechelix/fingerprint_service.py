@@ -25,6 +25,7 @@ from .fingerprint import (
     SourceUnstableError,
     _file_sha,
     _hash_file_for_snapshot,
+    _read_source_digests,
     bind_change,
     collect_source,
     list_source_files,
@@ -205,6 +206,9 @@ class FingerprintService:
             service.close()
 
     def _manifest(self, directory: Path) -> ChangeManifest:
+        expected = self.root / ".spechelix" / "changes" / directory.name
+        if directory.resolve() != expected:
+            raise HelixError("Expected an active change in this workspace.")
         try:
             workspace = self._workspace or Workspace.load(self.root)
             return workspace.read_manifest(directory)
@@ -233,7 +237,7 @@ class FingerprintService:
     ) -> FingerprintResult:
         if mode not in ("strict", "fast"):
             raise ValueError("unknown mode")
-        directory = Path(change_dir).resolve()
+        directory = Path(change_dir).absolute()
         # An individual call never reuses an earlier operation's source. A
         # multi-change check owns the retry so no mixed results can escape.
         binding_changed = False
@@ -287,9 +291,9 @@ def _verify_content(source: SourceSnapshot) -> None:
     No extra Git audit is needed. A mismatch invalidates the whole operation.
     This is a second observation, not a filesystem-wide atomic snapshot.
     """
-    for name, expected in zip(source.paths, source.file_digests, strict=True):
-        if _hash_file_for_snapshot(source.root / name) != expected:
-            raise SourceUnstableError("source content changed during verification")
+    current = _read_source_digests(source.root, source.paths, _hash_file_for_snapshot)
+    if tuple(current) != source.file_digests:
+        raise SourceUnstableError("source content changed during verification")
     if tuple(list_source_files(source.root)) != source.paths:
         raise SourceUnstableError("source selection changed during verification")
 

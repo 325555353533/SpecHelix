@@ -6,6 +6,7 @@ No network, LLM, or third-party dependency is involved. The result is a
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -28,7 +29,7 @@ from .models import (
     ReviewStatus,
 )
 from .policy import SECTION_TITLES, TRACK_POLICY, validate_track_history
-from .reporting import result_is_green, validate_report_file
+from .reporting import result_is_green, validate_report_bytes
 from .specs import (
     CanonicalSpec,
     DeltaSpec,
@@ -943,7 +944,12 @@ def _evaluate_gate_evidence(
     ):
         return invalid("missing or mismatched structured report metadata")
     report_file = cdir / gate.report_path
-    actual_report_sha = sha256_file(report_file) if report_file.is_file() else None
+    # Validate exactly the bytes whose digest was compared with the proof.
+    try:
+        report_bytes = report_file.read_bytes() if report_file.is_file() else None
+    except OSError as exc:
+        return invalid(f"cannot read structured report: {exc}")
+    actual_report_sha = hashlib.sha256(report_bytes).hexdigest() if report_bytes is not None else None
     recorded_report_sha = report_meta.get("sha256")
     if recorded_report_sha is None:
         if actual_report_sha is not None:
@@ -955,7 +961,7 @@ def _evaluate_gate_evidence(
     else:
         # Re-parse the report and compare it with the counts recorded in the
         # evidence file. Editing only evidence counts/passed flags is detected.
-        parsed_counts, parsed_error = validate_report_file(report_file, gate.report_format)
+        parsed_counts, parsed_error = validate_report_bytes(report_bytes, gate.report_format)
         if parsed_error or parsed_counts is None:
             # A normal failed proof may legitimately record an invalid report.
             # Claiming a passing/green result alongside such a report is invalid.

@@ -20,6 +20,7 @@ from typing import Any
 
 from . import LOCK_SCHEMA_VERSION, SCHEMA_VERSION, __version__
 from .artifacts import parse_gates_document, set_task_checkbox
+from .check_state import observe_check_inputs
 from .errors import ArchiveBlockedError, HelixError
 from .evaluation import evaluate_change
 from .findings import (
@@ -438,13 +439,15 @@ class SpecHelix:
         ids = self._check_ids(change_id)
         if not ids:
             return []
-        read_scope = scope if scope is not None else ReadScope(self.ws, mode="strict")
+        # A long-lived client must see current risk policy on either query path.
+        workspace = Workspace.load(self.root)
+        read_scope = scope if scope is not None else ReadScope(workspace, mode="strict")
         # A caller-provided scope is single-use and bound to this workspace.
         read_scope.claim(self.ws)
         diagnostics_active = fingerprint_diagnostics_active()
         started_ns = time.perf_counter_ns() if diagnostics_active else 0
         try:
-            reports = [evaluate_change(self.ws, cid, scope=read_scope) for cid in ids]
+            reports = [evaluate_change(workspace, cid, scope=read_scope) for cid in ids]
         finally:
             read_scope.close()
         if diagnostics_active:
@@ -463,12 +466,19 @@ class SpecHelix:
         try:
             for attempt in range(2):
                 try:
-                    with FingerprintService._for_check(self.ws) as reader:
-                        ids = self._check_ids(change_id)
+                    workspace = Workspace.load(self.root)
+                    ids = self._check_ids(change_id)
+                    before = observe_check_inputs(workspace, ids)
+                    with FingerprintService._for_check(workspace) as reader:
                         reports = [
-                            evaluate_change(self.ws, cid, fingerprint_service=reader)
+                            evaluate_change(workspace, cid, fingerprint_service=reader)
                             for cid in ids
                         ]
+                    if (
+                        before != observe_check_inputs(workspace, ids)
+                        or workspace.config != Workspace.load(self.root).config
+                    ):
+                        raise SourceUnstableError("evaluation inputs changed during verification")
                     if change_id is None and self.ws.active_change_ids() != ids:
                         raise SourceUnstableError("active changes changed during verification")
                     return reports

@@ -196,11 +196,11 @@ spechelix check bench-change --fingerprint-mode fast --json
 | `full_read_files` / `rehashed_files` | 完整读取覆盖的文件数等于 `file_count`。增量重算清单为空，文件数不按读取次数累加 |
 | `git_audit_stale` | `false`，Git 审计信息来自本轮采集 |
 
-显式 `fast` 在返回前再次核对文件内容、Git 选入的路径集合和变更绑定输入，可能比默认检查更慢。发现变化时整轮重试一次。若仍提示输入不稳定，请等待写入结束后重新运行 `check`。
+显式 `fast` 在返回前再次核对文件内容、Git 选入的路径集合和变更绑定输入，可能比默认检查更慢。还会核对本轮任务、评审、最新证据、报告、规范和风险配置。发现变化时丢弃报告，整轮重试一次。若仍提示输入不稳定，请等待写入结束后重新运行 `check`。
 
 - 默认 `check --json` 和显式 `--fingerprint-mode strict` 均保持原有 JSON 结构。
 - `check --strict` 表示“警告也失败”，与 `--fingerprint-mode fast` 同用时退出码为 2。`prove`、`archive`、`review` 不接受该指纹选项。
-- Python API 的 `FingerprintService.compute(mode="fast")` 同样执行严格回退。`FingerprintResult.to_dict()` 提供上述诊断和当前 `digest`、`code_digest`、`file_count`、`track`、`git`。
+- Python API 的 `FingerprintService.compute(mode="fast")` 同样执行严格回退。传入的变更目录必须属于该工作区的活跃变更，跨工作区输入会被拒绝。`FingerprintResult.to_dict()` 提供上述诊断和当前 `digest`、`code_digest`、`file_count`、`track`、`git`。
 
 ### JSON 输出速览
 

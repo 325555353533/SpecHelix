@@ -45,6 +45,7 @@ SpecHelix v0.4 用以下原则整合三者：
 | `artifacts.py` | `##` 章节抽取（忽略 HTML 注释/围栏）、任务复选框、门禁 JSON 校验 | `extract_h2_sections`, `parse_tasks`, `set_task_checkbox`, `parse_gates_document` |
 | `fingerprint.py` | 工作区输入指纹；Git 感知/纯文件系统回退；Git 审计快照 | `compute_fingerprint`, `list_source_files`, `hash_source_tree` |
 | `fingerprint_service.py` | 严格读取、内容与文件集合复核、绑定校验和模式诊断 | `FingerprintService.compute`, `FingerprintResult` |
+| `check_state.py` | 记录本轮评估读取的任务、规范、评审及生效证据，供返回前复核 | `observe_check_inputs` |
 | `event_source.py` | 诊断 Windows NTFS USN 事件和文件 ID，不能授权复用摘要 | `UsnJournalEventSource`, `EventSource`, `EventIdentityMap` |
 | `git_guard.py` | 供测试原型观测外部 Git 配置和忽略规则 | `capture_git_guard`, `GitGuard.token` |
 | `workspace.py` | 布局、初始化/刷新、适配器、AGENTS 托管块、manifest 校验 | `Workspace.init`, `Workspace.load`, `validate_manifest_data` |
@@ -62,7 +63,8 @@ Windows NTFS 的 `NextUsn` 只反映已记录的事件。未刷盘的 `mmap` 写
 显式请求 `fast` 时，`FingerprintService.compute` 和 `SpecHelix.check` 都执行严格回退，即使调用方注入事件源也不复用旧摘要。
 
 1. 每轮重新采集源码和 Git 审计信息。一次 `check` 的多个变更共享本轮 `ReadScope`，分别重读变更清单、绑定文件、证据和评审。
-2. 返回前逐文件重算内容摘要，并用 `list_source_files` 重新枚举，比较完整路径集合。这样也能发现隐藏的 `.gitignore` 或 `.git/info/exclude` 使文件进出 Git 集合的情况。每个变更的清单和绑定输入也要再次核对。
+2. 返回前逐文件重算内容摘要，并用 `list_source_files` 重新枚举，比较完整路径集合。这样也能发现隐藏的 `.gitignore` 或 `.git/info/exclude` 使文件进出 Git 集合的情况。每个变更的清单和绑定输入也要再次核对。大树按路径分批并行读取，最多八个工作线程，按原路径顺序合成 v2 摘要。
+   检查在解析之前和全树复核之后分别读取任务、增量规范、主规范、当前门禁证据、报告和评审，核对风险配置。这些观察值只用于丢弃不一致的评估，不会写入证据指纹。报告的解析和哈希使用同一份字节。
 3. 复核发现变化时丢弃整轮结果，用新快照重试一次。仍不稳定则抛出 `SourceUnstableError`。两次观察不能保证文件系统级原子快照。
 
 默认 `check` 的输出契约不变。`prove`、`archive` 和 `review` 保持独立严格核验。

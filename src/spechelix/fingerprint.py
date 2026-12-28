@@ -15,7 +15,8 @@ import os
 import shutil
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -332,12 +333,37 @@ def _hash_file_for_snapshot(path: Path) -> str:
             digest.update(b"symlink\0")
             digest.update(os.readlink(path).encode("utf-8", errors="surrogateescape"))
             return digest.hexdigest()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 128), b""):
+        # Use a binary descriptor. Avoid extra buffered-stream setup for
+        # small files and keep reading until EOF, including short reads.
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        try:
+            while chunk := os.read(fd, 128 * 1024):
                 digest.update(chunk)
+        finally:
+            os.close(fd)
     except FileNotFoundError as exc:
         raise SourceUnstableError(f"source file vanished during collection: {path}") from exc
     return digest.hexdigest()
+
+
+def _read_source_digests(
+    root: Path, paths: Sequence[str], read: Callable[[Path], str]
+) -> list[str]:
+    """Read every byte in bounded batches. Concatenate in enumeration order."""
+    if len(paths) < 512:
+        return [read(root / name) for name in paths]
+
+    workers = min(8, os.cpu_count() or 1)
+    size = (len(paths) + workers - 1) // workers
+
+    def batch(start: int) -> list[str]:
+        return [read(root / name) for name in paths[start : start + size]]
+
+    # At most eight futures, even for very large trees. Exceptions propagate
+    # before a partial snapshot can reach either a check or a proof.
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        groups = pool.map(batch, range(0, len(paths), size))
+        return [digest for group in groups for digest in group]
 
 
 def _hash_file_for_snapshot_with_id(path: Path) -> tuple[str, int]:
@@ -455,13 +481,13 @@ def collect_source(
     hash_file = _hash_file_for_snapshot if strict_unstable else _hash_file_for_fingerprint
     file_digests: list[str] = []
     file_ids: list[int] = []
-    for rel in paths:
-        if with_file_ids:
+    if with_file_ids:
+        for rel in paths:
             file_digest, file_id = _hash_file_for_snapshot_with_id(root / rel)
             file_digests.append(file_digest)
             file_ids.append(file_id)
-        else:
-            file_digests.append(hash_file(root / rel))
+    else:
+        file_digests = _read_source_digests(root, paths, hash_file)
     digest = source_digest_from_records(paths, file_digests)
     _add_timing(diagnostics, "content_hash", hash_started_ns)
 
