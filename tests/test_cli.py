@@ -123,6 +123,30 @@ def test_human_output_flow_is_ascii_safe_and_actionable(svc: SpecHelix) -> None:
     assert "[ERROR]" in proc.stdout and "hint:" in proc.stdout
 
 
+def test_next_suggests_a_valid_gate_for_the_current_change(svc: SpecHelix) -> None:
+    change_id = "session-expiry"
+    svc.new_change(change_id, "Session expiry", track="light", capabilities=["auth"])
+    gates_path = cdir(svc.root, change_id) / "gates.json"
+    config = json.loads(gates_path.read_text(encoding="utf-8"))
+    populate_single(svc, change_id, track="light", req_id="FR-042")
+    gates_path.write_text(json.dumps(config), encoding="utf-8")
+
+    proc = run_cli(svc.root, "next", change_id, "--json")
+    assert proc.returncode == 0, proc.stderr
+    steps = _json_output(proc)["changes"][0]["next_steps"]
+    hint = next(step for step in steps if "gates.json" in step and "{" in step)
+    gate, _ = json.JSONDecoder().raw_decode(hint[hint.index("{"):])
+    config["gates"].append(gate)
+    gates_path.write_text(json.dumps(config), encoding="utf-8")
+
+    report = svc.check(change_id)[0]
+    assert len(report.gates) == 1, report.errors
+    suggested = report.gates[0]
+    assert suggested.acceptance == ("AC-042.1",)
+    assert suggested.report_format == "junit-xml"
+    assert f"--junitxml=.spechelix/changes/{change_id}/{suggested.report_path}" in suggested.command
+
+
 def test_check_exit_codes_and_no_active_changes(svc: SpecHelix) -> None:
     proc = run_cli(svc.root, "check", "--json")
     assert proc.returncode == 0
