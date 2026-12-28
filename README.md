@@ -47,12 +47,27 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 
 ## 快速开始
 
-```powershell
-# 在仓库根目录：安装开发环境
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[dev]"
+在 SpecHelix 仓库根目录创建并激活虚拟环境。以下示例使用 Windows PowerShell，Linux/macOS 请将激活命令换成 `source .venv/bin/activate`（Bash/Zsh）。
 
-# 1) 在任意项目根目录初始化
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+spechelix --version
+```
+
+可以先在仓库根目录检查 [LedgerLite 示例](examples/ledgerlite/)。示例中的变更均已归档，`status --json` 在 `archived_changes` 中列出每条变更的目录名（`folder`），`doctor` 检查归档完整性。
+
+```powershell
+spechelix -C examples/ledgerlite status --json
+spechelix -C examples/ledgerlite doctor
+```
+
+接下来，在同一终端切换到自己的项目根目录（把 `../my-product` 换成实际路径）。
+
+```powershell
+# 1) 初始化项目
+cd ../my-product
 spechelix init --project "My Product" --track standard --agent all
 
 # 2) 开一个变更
@@ -93,9 +108,7 @@ spechelix doctor
 
 非 pytest 项目可使用 `report.format = "spechelix-json"` 写入小 JSON 计数信封；精确格式与边界见 [使用手册](docs/usage.md)。
 
-> Windows 下 `.\.venv\Scripts\spechelix` 可直接调用；Linux/macOS 用 `.venv/bin/spechelix`。详细语法、三轨规则、JSON 契约、并发与故障排查见 [使用手册](docs/usage.md)。
-
-仓库带有一个**用 SpecHelix 自己开发并归档**的完整示例：[`examples/`](examples/)。在示例目录执行 `spechelix status`、`spechelix trace ...` 或 `spechelix doctor` 可以直接检查。
+> `trace` 只接受活跃变更，请在 `archive` 前执行。归档后可在项目根目录下的 `.spechelix/archive/<folder>/manifest.json` 查看审计清单。
 
 ## 最新开发进度（v0.5.0，开发中）
 
