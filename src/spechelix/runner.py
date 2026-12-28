@@ -16,9 +16,10 @@ from typing import Any
 from .capture import CAPTURE_VERSION, READ_SIZE, StreamCapture, StreamCaptureResult
 
 CLEANUP_TIMEOUT_SECONDS = 10.0
+READER_JOIN_SECONDS = 1.0
+FINALIZE_GRACE_SECONDS = 0.5
 POLL_SECONDS = 0.01
 READER_WAIT_SECONDS = 0.02
-READER_JOIN_SECONDS = 1.0
 
 _WINDOWS = os.name == "nt"
 
@@ -349,7 +350,7 @@ class _StreamReader:
         return os.read(self._fd, READ_SIZE)
 
 
-def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
+def _kill_process_tree(proc: subprocess.Popen[bytes], *, timeout: float = 5.0) -> None:
     """Best-effort fallback for startup/containment failures.
 
     This is not the normal Windows cleanup path: a live ``taskkill /T`` cannot
@@ -363,7 +364,7 @@ def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
                 ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                timeout=5,
+                timeout=max(0.05, timeout),
                 check=False,
                 creationflags=_CREATE_NO_WINDOW,
             )
@@ -400,8 +401,27 @@ def _request_termination(proc: subprocess.Popen[bytes], job: Any) -> str | None:
     return None
 
 
-def _finalize_process_tree(proc: subprocess.Popen[bytes], job: Any) -> str | None:
+def _finalize_process_tree(
+    proc: subprocess.Popen[bytes],
+    job: Any,
+    *,
+    deadline: float | None = None,
+) -> str | None:
     errors: list[str] = []
+
+    def remaining() -> float | None:
+        return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+    def brief_wait(limit: float) -> None:
+        wait_for = limit if remaining() is None else min(limit, remaining() or 0.0)
+        if wait_for > 0:
+            with suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=wait_for)
+
+    def kill_with_budget() -> None:
+        time_left = remaining()
+        _kill_process_tree(proc, timeout=time_left if time_left is not None else 5.0)
+
     if _WINDOWS:  # pragma: no cover - exercised on Windows
         if job is not None:
             try:
@@ -410,7 +430,7 @@ def _finalize_process_tree(proc: subprocess.Popen[bytes], job: Any) -> str | Non
                 job.close()
             except OSError as exc:
                 errors.append(f"could not close gate job object: {exc}")
-                _kill_process_tree(proc)
+                kill_with_budget()
     else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -419,19 +439,37 @@ def _finalize_process_tree(proc: subprocess.Popen[bytes], job: Any) -> str | Non
         except OSError as exc:
             errors.append(f"could not clean up gate process group: {exc}")
     if proc.poll() is None:
-        try:
-            proc.wait(timeout=0.5)
-        except subprocess.TimeoutExpired:
-            _kill_process_tree(proc)
-            try:
-                proc.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                errors.append("gate process still running after cleanup")
+        brief_wait(0.5)
+    if proc.poll() is None:
+        kill_with_budget()
+        brief_wait(1.0)
+        if proc.poll() is None:
+            errors.append("gate process still running after cleanup")
     for stream in (proc.stdout, proc.stderr):
         if stream is not None:
             with suppress(OSError, ValueError):
                 stream.close()
     return "; ".join(errors) or None
+
+
+def _cleanup_schedule(now: float) -> tuple[float, float, float]:
+    """Reserve bounded time for reader cancellation and final handle cleanup."""
+
+    cleanup_deadline = now + CLEANUP_TIMEOUT_SECONDS
+    finalize_reserve = min(
+        FINALIZE_GRACE_SECONDS,
+        max(0.05, CLEANUP_TIMEOUT_SECONDS * 0.1),
+    )
+    join_reserve = min(
+        READER_JOIN_SECONDS,
+        max(0.05, CLEANUP_TIMEOUT_SECONDS * 0.2),
+    )
+    reader_cancel_at = max(
+        now,
+        cleanup_deadline - finalize_reserve - join_reserve,
+    )
+    reader_join_deadline = max(now, cleanup_deadline - finalize_reserve)
+    return cleanup_deadline, reader_cancel_at, reader_join_deadline
 
 
 def _join_readers(readers: list[_StreamReader], *, deadline: float | None = None) -> None:
@@ -544,6 +582,7 @@ def run_gate_command(command: str, cwd: Path, timeout: int) -> CommandOutcome:
     cleanup_error: str | None = None
     cleanup_deadline: float | None = None
     reader_cancel_at: float | None = None
+    reader_join_deadline: float | None = None
     while True:
         now = time.monotonic()
         if reason == "completed":
@@ -554,11 +593,11 @@ def run_gate_command(command: str, cwd: Path, timeout: int) -> CommandOutcome:
             )
             if reader_failed:
                 reason = "capture"
-                cleanup_deadline = now + CLEANUP_TIMEOUT_SECONDS
-                reader_cancel_at = cleanup_deadline - min(
-                    READER_JOIN_SECONDS,
-                    max(0.05, CLEANUP_TIMEOUT_SECONDS / 4),
-                )
+                (
+                    cleanup_deadline,
+                    reader_cancel_at,
+                    reader_join_deadline,
+                ) = _cleanup_schedule(now)
                 cleanup_error = _request_termination(proc, job) or cleanup_error
                 continue
             if proc.poll() is not None and all(reader.done.is_set() for reader in readers):
@@ -566,11 +605,11 @@ def run_gate_command(command: str, cwd: Path, timeout: int) -> CommandOutcome:
             if now >= deadline:
                 reason = "timeout"
                 timed_out = True
-                cleanup_deadline = now + CLEANUP_TIMEOUT_SECONDS
-                reader_cancel_at = cleanup_deadline - min(
-                    READER_JOIN_SECONDS,
-                    max(0.05, CLEANUP_TIMEOUT_SECONDS / 4),
-                )
+                (
+                    cleanup_deadline,
+                    reader_cancel_at,
+                    reader_join_deadline,
+                ) = _cleanup_schedule(now)
                 cleanup_error = _request_termination(proc, job) or cleanup_error
                 continue
             remaining = deadline - now
@@ -594,7 +633,7 @@ def run_gate_command(command: str, cwd: Path, timeout: int) -> CommandOutcome:
         else:
             time.sleep(step)
 
-    _join_readers(readers, deadline=cleanup_deadline)
+    _join_readers(readers, deadline=reader_join_deadline)
     results: list[StreamCaptureResult] = []
     for reader in readers:
         if reader.result is None:
@@ -606,7 +645,7 @@ def run_gate_command(command: str, cwd: Path, timeout: int) -> CommandOutcome:
             )
         else:
             results.append(reader.result)
-    final_cleanup_error = _finalize_process_tree(proc, job)
+    final_cleanup_error = _finalize_process_tree(proc, job, deadline=cleanup_deadline)
     if final_cleanup_error:
         cleanup_error = (
             f"{cleanup_error}; {final_cleanup_error}"

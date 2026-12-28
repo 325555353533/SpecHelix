@@ -77,7 +77,7 @@ Windows NTFS 的 `NextUsn` 只反映已记录的事件。未刷盘的 `mmap` 写
 
 证据保留旧扁平字段，追加 `stdout_head/stderr_head`、截断标记、`capture_complete`、`capture_version=1` 与失败时的 `capture_error`；`launch_error` 在记录顶层单列。超时与启动说明不再拼入原始 stderr/SHA-256，因此新证据的摘要口径是“真实输出字节”，旧证据仍按旧字段读取。`check` 对 `passed=true` 但 `capture_complete=false`、`capture_error` 非空或 `launch_error` 非空的记录判 `invalid-evidence`，捕获不完整不能放行。
 
-Windows 用 Job Object：进程以 `CREATE_SUSPENDED` 创建，加入带 `KILL_ON_JOB_CLOSE` 的 Job 后恢复线程；这样根进程先退出时仍可终止持管道的后代（原 `taskkill /T` 对已退出根 PID 失败，已由 run-01 探针复现）。POSIX 继续使用独立进程组。超时后继续并发排空；触发清理后 10 秒总预算内终止树、排空、取消读取并回收句柄。读取线程异常、到期、清理失败或 containment 失败均记录 `capture_complete=false` 并使门禁失败。Job Object/含继承的进程树清理仍是本地保护，不是沙箱。
+Windows 用 Job Object：进程以 `CREATE_SUSPENDED` 创建，加入带 `KILL_ON_JOB_CLOSE` 的 Job 后恢复线程；这样根进程先退出时仍可终止持管道的后代（原 `taskkill /T` 对已退出根 PID 失败，已由 run-01 探针复现）。POSIX 继续使用独立进程组。超时后继续并发排空；触发清理后 10 秒总预算内终止树、排空、取消读取并回收句柄，最终进程清理兜底也使用同一期限。读取线程异常、到期、清理失败，或 attach/resume 失败，均记录 `capture_complete=false` 并使门禁失败；Job 创建失败按启动失败单列 `launch_error`（`capture_complete` 可为 true，门禁仍因启动失败不通过）。Job Object/含继承的进程树清理仍是本地保护，不是沙箱。
 
 ## 3. 领域对象与磁盘布局
 

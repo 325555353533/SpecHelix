@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 
 import pytest
 from conftest import cdir, make_verified, populate_single, set_tasks
 
+from spechelix import runner
 from spechelix import service as service_module
 from spechelix.capture import StreamCaptureResult
 from spechelix.runner import CommandOutcome
@@ -147,6 +149,10 @@ def test_launch_failure_is_separate_from_raw_output_digest(
     assert output["stderr_tail"] == ""
     assert "launch failed" not in output["stderr_tail"]
     assert output["capture_complete"] is True
+    report = svc.check(change_id)[0]
+    assert report.gate_statuses[0].state == "failed"
+    assert "launch error: launch failed" in report.gate_statuses[0].detail
+    assert "output capture incomplete" not in report.gate_statuses[0].detail
 
 
 @pytest.mark.parametrize("failure", ["stream", "cleanup"])
@@ -184,7 +190,10 @@ def test_incomplete_capture_fails_even_with_exit_zero_green_report(
     assert report.gate_statuses[0].state == "failed"
 
 
-@pytest.mark.parametrize("tamper", ["capture_false", "capture_error", "launch_error"])
+@pytest.mark.parametrize(
+    "tamper",
+    ["capture_false", "capture_error", "launch_error", "capture_complete_type"],
+)
 def test_forged_passed_evidence_cannot_override_incomplete_capture(
     svc: SpecHelix, tamper: str
 ) -> None:
@@ -196,13 +205,17 @@ def test_forged_passed_evidence_cannot_override_incomplete_capture(
     elif tamper == "capture_error":
         data["output"]["capture_complete"] = True
         data["output"]["capture_error"] = "forged capture failure"
-    else:
+    elif tamper == "launch_error":
         data["launch_error"] = "forged launch failure"
+    else:
+        data["output"]["capture_complete"] = "false"
     path.write_text(json.dumps(data), encoding="utf-8")
     report = svc.check(change_id)[0]
     assert report.verified is False
     assert "invalid-evidence" in {issue.code for issue in report.errors}
     assert report.gate_statuses[0].state == "invalid"
+    if tamper == "capture_complete_type":
+        assert "must be a boolean" in report.gate_statuses[0].detail
 
 
 def test_old_evidence_without_new_capture_fields_remains_compatible(svc: SpecHelix) -> None:
@@ -224,3 +237,54 @@ def test_old_evidence_without_new_capture_fields_remains_compatible(svc: SpecHel
     report = svc.check(change_id)[0]
     assert report.verified is True, [issue.to_dict() for issue in report.errors]
     assert report.gate_statuses[0].state == "passed"
+
+
+def test_timeout_detail_includes_capture_incomplete_when_both_occur(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "capture-timeout-incomplete"
+    svc.new_change(change_id, "Timeout incomplete", track="light", capabilities=["auth"], author="Alice")
+    populate_single(svc, change_id, track="light")
+    lost = StreamCaptureResult.empty(complete=False, error="reader cancelled")
+
+    def timed_out_incomplete(command: str, cwd: Path, timeout: int) -> CommandOutcome:
+        return CommandOutcome(None, lost, StreamCaptureResult.empty(), True)
+
+    monkeypatch.setattr(service_module, "_run_gate_command", timed_out_incomplete)
+    result = svc.prove(change_id, timeout=1)
+    item = result["results"][0]
+    assert item["timed_out"] is True
+    assert "Timed out after 1 seconds." in item["detail"]
+    assert "Output capture incomplete:" in item["detail"]
+    assert "reader cancelled" in item["detail"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object cleanup path")
+def test_real_runner_job_close_failure_fails_service_even_with_green_report(
+    svc: SpecHelix, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change_id = "capture-real-cleanup"
+    original_close = runner._WindowsJob.close
+
+    def close_then_fail(self) -> None:
+        original_close(self)
+        raise OSError("injected close failure")
+
+    monkeypatch.setattr(runner._WindowsJob, "close", close_then_fail)
+    svc.new_change(change_id, "Real cleanup failure", track="light", capabilities=["auth"], author="Alice")
+    populate_single(svc, change_id, track="light")
+    set_tasks(svc, change_id)
+    result = svc.prove(change_id)
+    assert result["passed"] is False
+    item = result["results"][0]
+    assert item["exit_code"] == 0
+    assert "output capture incomplete" in item["detail"]
+    assert "injected close failure" in item["detail"]
+    _, record = _evidence(svc, change_id)
+    assert record["result_ok"] is True
+    assert record["passed"] is False
+    assert record["output"]["capture_complete"] is False
+    assert "injected close failure" in record["output"]["capture_error"]
+    report = svc.check(change_id)[0]
+    assert report.verified is False
+    assert report.gate_statuses[0].state == "failed"

@@ -459,3 +459,16 @@ def test_join_readers_aborts_an_unresponsive_reader() -> None:
     fake = _NeverDoneReader()
     runner._join_readers([fake])
     assert fake.aborted is True
+
+
+def test_reader_abort_sets_stop_and_closes_its_stream() -> None:
+    read_fd, write_fd = os.pipe()
+    stream = os.fdopen(read_fd, "rb", buffering=0)
+    try:
+        reader = runner._StreamReader("abort", stream)
+        reader.abort()
+        assert reader.stop.is_set()
+        assert stream.closed
+    finally:
+        with suppress(OSError):
+            os.close(write_fd)

@@ -995,7 +995,7 @@ def _evaluate_gate_evidence(
             "evidence claims a pass with incomplete output capture, "
             "capture error, or launch error"
         )
-    capture_ok = capture_complete and not capture_error and not launch_error
+    capture_ok = capture_complete and not capture_error
 
     result_ok, result_error = result_is_green(data.get("result"))
     if not result_ok and data.get("result") is None and isinstance(data.get("result_error"), str):
@@ -1008,6 +1008,7 @@ def _evaluate_gate_evidence(
         and not timed_out
         and not fingerprint_changed
         and capture_ok
+        and not launch_error
         and result_ok
     )
     if not passed:
@@ -1032,6 +1033,8 @@ def _evaluate_gate_evidence(
                 if fingerprint_changed
                 else "output capture incomplete"
                 if not capture_ok
+                else f"launch error: {launch_error}"
+                if launch_error
                 else f"exit code {exit_code}"
                 if exit_code != 0
                 else (result_error or "structured result report is not green")
