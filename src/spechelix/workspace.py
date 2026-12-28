@@ -18,7 +18,6 @@ from .templates import constitution as constitution_template
 from .util import (
     atomic_write_text,
     read_json,
-    read_text,
     utc_now,
     validate_capability,
     validate_change_id,
@@ -127,7 +126,6 @@ class Workspace:
                 exit_code=2,
             )
 
-        root_path.mkdir(parents=True, exist_ok=True)
         if fresh:
             project_name = (project or root_path.name).strip()
             if not project_name or len(project_name) > 80 or "\n" in project_name:
@@ -149,6 +147,9 @@ class Workspace:
             existing["updated_at"] = utc_now()
             config = existing
 
+        # Validate the managed block before creating or refreshing any files.
+        agents_path = root_path / "AGENTS.md"
+        agents_text = _render_agents_md(agents_path)
         for directory in (
             helix,
             root_path / ".spechelix" / "specs",
@@ -158,13 +159,13 @@ class Workspace:
         ):
             directory.mkdir(parents=True, exist_ok=True)
 
-        if fresh or not (helix / "constitution.md").is_file():
+        if not (helix / "constitution.md").is_file():
             atomic_write_text(
                 helix / "constitution.md",
                 constitution_template(str(config["project"]), utc_now()[:10]),
             )
         _install_adapters(root_path, _agents_for(agent) | set(config["adapters"]))
-        _update_agents_md(root_path)
+        atomic_write_text(agents_path, agents_text)
         write_json(config_path, config)
         return cls(root=root_path, config=config)
 
@@ -278,28 +279,32 @@ def _install_adapters(root: Path, adapters: set[str]) -> None:
         atomic_write_text(root / rel, content)
 
 
-def _update_agents_md(root: Path) -> None:
-    path = root / "AGENTS.md"
-    block = agents_block().strip()
-    existing = read_text(path)
-    if existing is None or not existing.strip():
-        atomic_write_text(path, block + "\n")
-        return
+def _render_agents_md(path: Path) -> str:
+    """Replace only a single, unambiguous managed block, preserving user text."""
+
+    existing = path.read_bytes().decode("utf-8") if path.exists() else ""
+    newline = "\r\n" if "\r\n" in existing else "\n"
+    block = agents_block().strip().replace("\n", newline)
     begin = existing.find(AGENTS_BEGIN)
-    end = existing.find(AGENTS_END, begin if begin != -1 else 0)
-    if begin == -1 and AGENTS_END not in existing:
-        atomic_write_text(path, existing.rstrip() + "\n\n" + block + "\n")
-        return
-    if begin == -1 or end == -1:
+    end = existing.find(AGENTS_END)
+    if begin == end == -1:
+        if existing and not existing.endswith(newline):
+            existing += newline
+        if existing and not existing.endswith(newline * 2):
+            existing += newline
+        return existing + block + newline
+    if (
+        existing.count(AGENTS_BEGIN) != 1
+        or existing.count(AGENTS_END) != 1
+        or end < begin
+        or not existing.startswith((" ", "\t", "-->"), begin + len(AGENTS_BEGIN))
+        or "-->" not in existing[begin:end].splitlines()[0]
+    ):
         raise HelixError(
-            "AGENTS.md has a malformed SpecHelix managed block (one marker is missing). "
-            "Repair or remove the partial block, then rerun init."
+            "AGENTS.md has a malformed SpecHelix managed block. "
+            "Keep exactly one ordered pair of begin/end markers or remove both, then rerun init."
         )
-    end += len(AGENTS_END)
-    updated = existing[:begin] + block + existing[end:]
-    if not updated.endswith("\n"):
-        updated += "\n"
-    atomic_write_text(path, updated)
+    return existing[:begin] + block + existing[end + len(AGENTS_END):]
 
 
 def _validate_config(data: Any) -> dict[str, Any]:
