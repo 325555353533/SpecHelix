@@ -7,6 +7,7 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -110,10 +111,15 @@ def strip_html_comments(text: str) -> list[str]:
     parsers mistaking them for real requirements, tasks, or headings.
     """
 
-    output: list[str] = []
+    return ["".join(part for _, part in pieces) for pieces in iter_visible_line_parts(text)]
+
+
+def iter_visible_line_parts(text: str) -> Iterator[list[tuple[int, str]]]:
+    """Yield each line's non-comment fragments with their original column offsets."""
+
     in_comment = False
     for raw in text.splitlines():
-        pieces: list[str] = []
+        pieces: list[tuple[int, str]] = []
         cursor = 0
         while cursor < len(raw):
             if in_comment:
@@ -126,14 +132,13 @@ def strip_html_comments(text: str) -> list[str]:
             else:
                 start = raw.find("<!--", cursor)
                 if start == -1:
-                    pieces.append(raw[cursor:])
+                    pieces.append((cursor, raw[cursor:]))
                     cursor = len(raw)
                 else:
-                    pieces.append(raw[cursor:start])
+                    pieces.append((cursor, raw[cursor:start]))
                     cursor = start + 4
                     in_comment = True
-        output.append("".join(pieces))
-    return output
+        yield pieces
 
 
 def validate_change_id(value: str) -> str:

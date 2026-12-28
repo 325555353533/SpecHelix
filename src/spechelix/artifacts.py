@@ -16,7 +16,7 @@ from .models import (
     Gate,
     Task,
 )
-from .util import GATE_ID_RE, TASK_ID_RE, strip_html_comments
+from .util import GATE_ID_RE, TASK_ID_RE, iter_visible_line_parts, strip_html_comments
 
 _TASK_LINE = re.compile(
     r"^- \[(?P<mark>[ xX])\]\s+(?P<id>T\d{2,})\s+"
@@ -106,28 +106,28 @@ def set_task_checkbox(text: str, task_id: str, done: bool) -> str:
 
     if not TASK_ID_RE.match(task_id):
         raise HelixError(f"Invalid task id: {task_id}")
-    lines = text.splitlines(keepends=True)
-    matches: list[int] = []
-    for index, raw in enumerate(lines):
-        match = _TASK_LINE.match(raw.strip())
-        if match and match.group("id") == task_id:
-            matches.append(index)
+    matches: list[tuple[int, int]] = []
+    for index, parts in enumerate(iter_visible_line_parts(text)):
+        visible = "".join(part for _, part in parts)
+        match = _TASK_LINE.match(visible.strip())
+        if not match or match.group("id") != task_id:
+            continue
+        # Map the parsed mark back to the source, skipping brackets in comments.
+        column = len(visible) - len(visible.lstrip()) + match.start("mark")
+        for start, part in parts:
+            if column < len(part):
+                matches.append((index, start + column))
+                break
+            column -= len(part)
     if len(matches) != 1:
         raise HelixError(
             f"Task {task_id} must appear exactly once in tasks.md (found {len(matches)})."
         )
-    index = matches[0]
+    lines = text.splitlines(keepends=True)
+    index, column = matches[0]
     raw = lines[index]
-    newline = ""
-    if raw.endswith("\r\n"):
-        newline = "\r\n"
-    elif raw.endswith("\n"):
-        newline = "\n"
-    line_body = raw[: -len(newline)] if newline else raw
-    start = line_body.index("[") + 1
-    end = line_body.index("]", start)
     mark = "x" if done else " "
-    lines[index] = line_body[:start] + mark + line_body[end:] + newline
+    lines[index] = raw[:column] + mark + raw[column + 1:]
     return "".join(lines)
 
 
