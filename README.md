@@ -164,7 +164,7 @@ G1 指纹契约一致；G2 可信 fast 热路径（当前未达标）；G3 1% �
 ## 工程与质量
 
 - **运行时**：Python ≥ 3.11，零第三方依赖；无网络、无遥测、无自动升级。
-- **v0.5.0 开发态测试**：当前工作区全量 **451 passed, 3 skipped**，综合覆盖率 **90.62%**，Ruff 通过（Windows 11 / CPython 3.12.10）。
+- **v0.5.0 开发态测试**：作者环境全量 **470 passed, 3 skipped**，综合覆盖率 **90.91%**，Ruff 通过；独立复核环境 **469 passed, 3 skipped, 1 failed**（唯一失败为父提交同样复现的超时耗时敏感用例），覆盖率 **90.86%**（Windows 11 / CPython 3.12.10）。
 - **v0.4.0 发布基线**：141 项 pytest 通过、覆盖率 **86.64%**；原始日志与证据见 [release-evidence](docs/release-evidence.md) 和 [`research/evaluation/logs/`](research/evaluation/logs/)。
 - **开发工具**（仅 dev extra）：pytest、pytest-cov、ruff、build。
 - **CI**：GitHub Actions 配置覆盖 Linux/Windows × Python 3.11/3.12/3.13、lint、覆盖率、构建与轮子安装 smoke；远端九环境完整记录由 PR-13 补齐。
