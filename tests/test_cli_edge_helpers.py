@@ -59,6 +59,51 @@ def test_print_evidence_tail_early_return_branches(
     assert capsys.readouterr().out == ""
 
 
+def test_print_evidence_tail_reads_old_and_marks_incomplete_capture(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    (tmp_path / "legacy.json").write_text(
+        json.dumps({"output": {"stderr_tail": "legacy line 1\nlegacy line 2\n"}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "incomplete.json").write_text(
+        json.dumps(
+            {
+                "output": {
+                    "stdout_tail": "partial stdout\n",
+                    "capture_complete": False,
+                    "capture_error": "reader cancelled",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "incomplete-empty.json").write_text(
+        json.dumps(
+            {
+                "output": {
+                    "capture_complete": False,
+                    "capture_error": "two streams lost",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli._print_evidence_tail(tmp_path, "legacy.json")
+    legacy = capsys.readouterr().out
+    assert "legacy line 2" in legacy
+    assert "output capture: incomplete" not in legacy
+    cli._print_evidence_tail(tmp_path, "incomplete.json")
+    incomplete = capsys.readouterr().out
+    assert "| partial stdout" in incomplete
+    assert "output capture: incomplete" in incomplete
+    assert "capture error: reader cancelled" in incomplete
+    cli._print_evidence_tail(tmp_path, "incomplete-empty.json")
+    empty = capsys.readouterr().out
+    assert "output capture: incomplete" in empty
+    assert "capture error: two streams lost" in empty
+
+
 def test_parse_finding_specs_valid_and_invalid() -> None:
     assert cli._parse_finding_specs(["F1:minor:summary text", "F2:blocker:a:b"]) == [
         {"id": "F1", "severity": "minor", "summary": "summary text"},

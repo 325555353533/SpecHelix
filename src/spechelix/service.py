@@ -7,12 +7,10 @@ import os
 import re
 import secrets
 import shutil
-import signal
 import socket
-import subprocess
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,6 +18,7 @@ from typing import Any
 
 from . import LOCK_SCHEMA_VERSION, SCHEMA_VERSION, __version__
 from .artifacts import parse_gates_document, set_task_checkbox
+from .capture import StreamCaptureResult
 from .check_state import observe_check_inputs
 from .errors import ArchiveBlockedError, HelixError
 from .evaluation import evaluate_change
@@ -52,6 +51,8 @@ from .reporting import (
     result_is_green,
     validate_report_bytes,
 )
+from .runner import CommandOutcome
+from .runner import run_gate_command as _run_gate_command
 from .snapshot import ReadScope
 from .specs import (
     CanonicalSpec,
@@ -1164,8 +1165,6 @@ class SpecHelix:
         started_monotonic = time.monotonic()
         timed_out_message = ""
         timed_out = False
-        stdout_bytes = b""
-        stderr_bytes = b""
         returncode: int | None = None
         counts: Any = None
         result_error: str | None = None
@@ -1173,24 +1172,16 @@ class SpecHelix:
         report_sha: str | None = None
         unexpected: str | None = None
         duration_ms = 0
-        outcome: _CommandOutcome | None = None
+        outcome: CommandOutcome | None = None
         after_state: _StrictChangeState | None = None
         after_error: str | None = None
 
         try:
             outcome = _run_gate_command(gate.command, self.ws.root, timeout)
             timed_out = outcome.timed_out
-            stdout_bytes = outcome.stdout
-            stderr_bytes = outcome.stderr
             returncode = outcome.returncode
-            if outcome.launch_error:
-                stderr_bytes = (
-                    stderr_bytes
-                    + f"\nCould not start gate command: {outcome.launch_error}".encode()
-                ).strip()
             if timed_out:
                 timed_out_message = f"Timed out after {timeout} seconds."
-                stderr_bytes = (stderr_bytes + b"\n" + timed_out_message.encode("utf-8")).strip()
             duration_ms = int((time.monotonic() - started_monotonic) * 1000)
 
             report_bytes: bytes | None = (
@@ -1227,20 +1218,25 @@ class SpecHelix:
         # Keep the v0.4 evidence key set stable: config/plan drift is reported
         # through the existing fingerprint_changed flag, not a new field.
         input_state_changed = fingerprint_changed or config_changed or report_changed
+        output_outcome = outcome
+        if output_outcome is None:
+            missing_capture = StreamCaptureResult.empty(
+                complete=False,
+                error="gate runner returned no capture",
+            )
+            output_outcome = CommandOutcome(None, missing_capture, missing_capture, False)
         passed = (
             returncode == 0
             and not timed_out
             and not input_state_changed
             and outcome is not None
             and outcome.launch_error is None
+            and output_outcome.capture_complete
             and result_ok
             and unexpected is None
             and report_sha is not None
         )
 
-        stdout_text = stdout_bytes.decode("utf-8", errors="replace")
-        stderr_text = stderr_bytes.decode("utf-8", errors="replace")
-        tail_limit = 4000
         evidence_dir = cdir / "evidence" / "gates" / gate.id
         evidence_path = evidence_dir / f"{stamp}-{before.digest[:8]}-{secrets.token_hex(2)}.json"
         relative_to_root = evidence_path.relative_to(self.ws.root).as_posix()
@@ -1273,29 +1269,29 @@ class SpecHelix:
             "policy_version": POLICY_VERSION,
             "code_digest": before.code_digest,
             "git": before.git,
-            "output": {
-                "stdout_sha256": _sha256_bytes(stdout_bytes),
-                "stderr_sha256": _sha256_bytes(stderr_bytes),
-                "stdout_bytes": len(stdout_bytes),
-                "stderr_bytes": len(stderr_bytes),
-                "stdout_lines": len(stdout_text.splitlines()),
-                "stderr_lines": len(stderr_text.splitlines()),
-                "stdout_tail": stdout_text[-tail_limit:],
-                "stderr_tail": stderr_text[-tail_limit:],
-                "stdout_tail_truncated": len(stdout_text) > tail_limit,
-                "stderr_tail_truncated": len(stderr_text) > tail_limit,
-            },
+            "launch_error": output_outcome.launch_error,
+            "output": output_outcome.output_fields(),
         }
         write_json(evidence_path, record)
         detail = "passed"
         if timed_out:
             detail = timed_out_message
+            if not output_outcome.capture_complete:
+                detail += (
+                    " Output capture incomplete: "
+                    f"{output_outcome.capture_error or 'unknown capture failure'}."
+                )
         elif unexpected is not None:
             detail = unexpected
         elif input_state_changed:
             detail = after_error or "workspace changed while the gate ran; evidence is invalid"
-        elif outcome is not None and outcome.launch_error:
-            detail = f"could not start gate command: {outcome.launch_error}"
+        elif output_outcome.launch_error:
+            detail = f"could not start gate command: {output_outcome.launch_error}"
+        elif not output_outcome.capture_complete:
+            detail = (
+                "output capture incomplete: "
+                f"{output_outcome.capture_error or 'unknown capture failure'}"
+            )
         elif returncode != 0:
             detail = f"exit code {returncode}"
         elif not result_ok:
@@ -2353,86 +2349,6 @@ class SpecHelix:
             "warnings": warnings,
             "compatibility": compatibility,
         }
-
-
-@dataclass(frozen=True, slots=True)
-class _CommandOutcome:
-    returncode: int | None
-    stdout: bytes
-    stderr: bytes
-    timed_out: bool
-    launch_error: str | None = None
-
-
-def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
-    """Best-effort termination of the gate's whole process tree.
-
-    On Windows ``proc.kill`` only terminates cmd.exe; the real test process may
-    survive and keep the pipes open. ``taskkill /T`` terminates the tree. On
-    POSIX the gate is started in its own session so the process group can be
-    killed as a unit. This is a best-effort local safeguard, not a sandbox.
-    """
-
-    if os.name == "nt":
-        with suppress(OSError, subprocess.SubprocessError):
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        with suppress(OSError):
-            proc.kill()
-        return
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError, OSError):
-        with suppress(OSError):
-            proc.kill()
-
-
-def _run_gate_command(command: str, cwd: Path, timeout: int) -> _CommandOutcome:
-    """Execute a trusted gate command with a timeout and process-tree cleanup."""
-
-    popen_kwargs: dict[str, Any] = {
-        "cwd": cwd,
-        "shell": True,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
-    }
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    else:
-        popen_kwargs["start_new_session"] = True
-    try:
-        proc = subprocess.Popen(command, **popen_kwargs)
-    except OSError as exc:
-        return _CommandOutcome(127, b"", b"", False, str(exc))
-    try:
-        stdout_bytes, stderr_bytes = proc.communicate(timeout=timeout)
-        return _CommandOutcome(proc.returncode, stdout_bytes or b"", stderr_bytes or b"", False)
-    except subprocess.TimeoutExpired:
-        _kill_process_tree(proc)
-        stdout_bytes = b""
-        stderr_bytes = b""
-        try:
-            stdout_bytes, stderr_bytes = proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            with suppress(OSError):
-                proc.kill()
-            try:
-                stdout_bytes, stderr_bytes = proc.communicate(timeout=2)
-            except (subprocess.TimeoutExpired, OSError, ValueError):
-                for stream in (proc.stdout, proc.stderr):
-                    if stream is not None:
-                        with suppress(OSError):
-                            stream.close()
-        except (OSError, ValueError):
-            pass
-        return _CommandOutcome(None, stdout_bytes or b"", stderr_bytes or b"", True)
-
 
 def _sha256_bytes(data: bytes) -> str:
     import hashlib

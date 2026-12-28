@@ -977,6 +977,26 @@ def _evaluate_gate_evidence(
         elif data.get("result") != parsed_counts.to_dict():
             return invalid("recorded result counts do not match the parsed structured report")
 
+    output = data.get("output")
+    capture_complete = True
+    capture_error: Any = None
+    if isinstance(output, dict):
+        if "capture_complete" in output:
+            raw_complete = output.get("capture_complete")
+            if not isinstance(raw_complete, bool):
+                return invalid("output.capture_complete must be a boolean")
+            capture_complete = raw_complete
+        capture_error = output.get("capture_error")
+    launch_error = data.get("launch_error")
+    if data.get("passed") is True and (
+        not capture_complete or bool(capture_error) or bool(launch_error)
+    ):
+        return invalid(
+            "evidence claims a pass with incomplete output capture, "
+            "capture error, or launch error"
+        )
+    capture_ok = capture_complete and not capture_error and not launch_error
+
     result_ok, result_error = result_is_green(data.get("result"))
     if not result_ok and data.get("result") is None and isinstance(data.get("result_error"), str):
         result_error = data["result_error"]
@@ -987,6 +1007,7 @@ def _evaluate_gate_evidence(
         and exit_code == 0
         and not timed_out
         and not fingerprint_changed
+        and capture_ok
         and result_ok
     )
     if not passed:
@@ -1009,6 +1030,8 @@ def _evaluate_gate_evidence(
                 if timed_out
                 else "workspace changed during proof"
                 if fingerprint_changed
+                else "output capture incomplete"
+                if not capture_ok
                 else f"exit code {exit_code}"
                 if exit_code != 0
                 else (result_error or "structured result report is not green")

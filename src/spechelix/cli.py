@@ -288,15 +288,25 @@ def _print_evidence_tail(root: Path, evidence_path: str, *, max_lines: int = 10)
     output = data.get("output") if isinstance(data, dict) else None
     if not isinstance(output, dict):
         return
+    incomplete = output.get("capture_complete") is False
+    capture_error = output.get("capture_error")
     stderr = str(output.get("stderr_tail") or "").strip()
     stdout = str(output.get("stdout_tail") or "").strip()
     text = stderr or stdout
     if not text:
+        if incomplete:
+            print("  output capture: incomplete")
+            if isinstance(capture_error, str) and capture_error:
+                print(f"  capture error: {capture_error}")
         return
     lines = text.splitlines()[-max_lines:]
     print("  output (tail):")
     for line in lines:
         print(f"    | {line}")
+    if incomplete:
+        print("  output capture: incomplete")
+        if isinstance(capture_error, str) and capture_error:
+            print(f"  capture error: {capture_error}")
 
 
 def _parse_finding_specs(raw_specs: list[str] | None) -> list[dict[str, str]]:

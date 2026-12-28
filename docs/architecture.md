@@ -43,6 +43,8 @@ SpecHelix v0.4 用以下原则整合三者：
 |---|---|---|
 | `specs.py` | 需求/AC 语法、规范文件与增量解析、确定性合并与渲染 | `parse_canonical`, `parse_delta`, `merge_delta`, `render_canonical` |
 | `artifacts.py` | `##` 章节抽取（忽略 HTML 注释/围栏）、任务复选框、门禁 JSON 校验 | `extract_h2_sections`, `parse_tasks`, `set_task_checkbox`, `parse_gates_document` |
+| `capture.py` | 单流有界增量捕获：SHA-256、字节/字符/行计数、有界 head/tail | `StreamCapture`, `StreamCaptureResult` |
+| `runner.py` | 双流并发读取、超时、进程树/Job Object 清理、10 秒清理预算 | `run_gate_command`, `CommandOutcome` |
 | `fingerprint.py` | 工作区输入指纹；Git 感知/纯文件系统回退；Git 审计快照 | `compute_fingerprint`, `list_source_files`, `hash_source_tree` |
 | `fingerprint_service.py` | 严格读取、内容与文件集合复核、绑定校验和模式诊断 | `FingerprintService.compute`, `FingerprintResult` |
 | `check_state.py` | 记录本轮评估读取的任务、规范、评审及生效证据，供返回前复核 | `observe_check_inputs` |
@@ -68,6 +70,14 @@ Windows NTFS 的 `NextUsn` 只反映已记录的事件。未刷盘的 `mmap` 写
 3. 复核发现变化时丢弃整轮结果，用新快照重试一次。仍不稳定则抛出 `SourceUnstableError`。两次观察不能保证文件系统级原子快照。
 
 默认 `check` 的输出契约不变。`prove`、`archive` 和 `review` 保持独立严格核验。
+
+### PR-06 的有界输出捕获
+
+`prove` 不再使用 `communicate()` 把 stdout/stderr 全量放进内存。每条流由独立读取线程按 64 KiB 上限拉取（Windows 用 `PeekNamedPipe` 只在有数据时读取，POSIX 用 `select` 超时轮询，均可在停止信号后退出）；`StreamCapture` 增量更新 SHA-256、字节/字符数、`str.splitlines()` 等价行状态，只保留首尾各 4000 个解码字符。UTF-8 使用增量 `errors="replace"` 解码，跨块多字节、CRLF、无尾换行及所有 Unicode 行界与旧完整解码一致。
+
+证据保留旧扁平字段，追加 `stdout_head/stderr_head`、截断标记、`capture_complete`、`capture_version=1` 与失败时的 `capture_error`；`launch_error` 在记录顶层单列。超时与启动说明不再拼入原始 stderr/SHA-256，因此新证据的摘要口径是“真实输出字节”，旧证据仍按旧字段读取。`check` 对 `passed=true` 但 `capture_complete=false`、`capture_error` 非空或 `launch_error` 非空的记录判 `invalid-evidence`，捕获不完整不能放行。
+
+Windows 用 Job Object：进程以 `CREATE_SUSPENDED` 创建，加入带 `KILL_ON_JOB_CLOSE` 的 Job 后恢复线程；这样根进程先退出时仍可终止持管道的后代（原 `taskkill /T` 对已退出根 PID 失败，已由 run-01 探针复现）。POSIX 继续使用独立进程组。超时后继续并发排空；触发清理后 10 秒总预算内终止树、排空、取消读取并回收句柄。读取线程异常、到期、清理失败或 containment 失败均记录 `capture_complete=false` 并使门禁失败。Job Object/含继承的进程树清理仍是本地保护，不是沙箱。
 
 ## 3. 领域对象与磁盘布局
 
@@ -152,7 +162,7 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 ### 4.3 `prove`：真实运行命令并生成证据
 
 - 先获取变更级单写锁；选择 `--gate` 或全部；执行前验证 `gates.json`（schema 2）与 AC 映射，拒绝运行 schema 有问题的门禁。
-- 删除旧报告，创建报告父目录；每次运行前计算 `fingerprint_before`。通过 `Popen(shell=True, cwd=repo_root, stdout=PIPE, stderr=PIPE)` 启动；超时时 Windows 用 `taskkill /F /T /PID`、POSIX 用进程组 `SIGKILL` 杀死整棵进程树，再收集输出。捕获退出码、超时、stdout/stderr 的 SHA-256、字节/行数和尾部 4000 字符（明确截断标记）。
+- 删除旧报告，创建报告父目录；每次运行前计算 `fingerprint_before`。门禁仍通过 `Popen(shell=True, cwd=repo_root, stdout=PIPE, stderr=PIPE)` 启动，但 stdout/stderr 由两条线程并发增量读取；Windows 用挂起启动 + Job Object（`KILL_ON_JOB_CLOSE`）并在超时/结束时清理整棵树，POSIX 用独立进程组。超时后继续排空，触发清理后 10 秒预算内终止、排空并取消读取。捕获退出码、超时、每流 SHA-256、字节/字符/行数和首尾各 4000 个解码字符（明确截断标记）；超时/启动说明单列，不拼入原始字节摘要。
 - 运行后解析**新生成**的报告（`junit-xml` 或 `spechelix-json`），验证计数一致性、run>0、skip/failed/errors=0，并记录报告 SHA-256。报告无效/缺失/不绿时，即使命令退出 0 也失败。
 - 运行后再次计算指纹；若与运行前不同，命令被标记失败（`fingerprint_changed=true`），因为无法证明退出码对应同一份输入。即使退出码为 0 也不算通过。
 - 证据文件名含 UTC 微秒时间与指纹前缀；记录写入 `evidence/gates/<gate>/` 后才向调用者报告成功；失败命令同样留证，便于审计。记录包含 `result` 计数、`result_ok`、`result_error`、`report` 元数据与 `purpose`（`prove`/`archive`）。
@@ -199,7 +209,7 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 
 **证据何时 stale**：指纹变化（代码/测试/宪章/提案/设计/delta/门禁/track/基线映射或基线快照任一改动，含任何 rebase 引起的基线变化）；或证据内命令/AC/报告定义与当前 gate 不一致；或报告文件哈希与证据记录不符（此时为 invalid）。**何时 invalidation 是刻意的**：注释或空白改动也会改变字节→旧证据失效，这是保守设计，错误方向是“多跑一次”而非“放过错误”。
 
-**局限**：全树哈希在超大仓库/大二进制文件上可能昂贵；没有内容寻址缓存、增量哈希或路径白名单。`prove` 采集完整 stdout/stderr 到内存，超大输出可能占用较多内存（留存只取尾部）。这些在路线图中。
+**局限**：全树哈希在超大仓库/大二进制文件上可能昂贵；没有内容寻址缓存、增量哈希或路径白名单。门禁输出已按流有界捕获（内存不随输出总量增长），但证据仍只保存摘要、计数和有界首尾，不保存完整日志；需要完整日志时由门禁自行写到受控位置。这些边界在路线图中。
 
 ## 6. 风险自适应轨道
 
@@ -218,7 +228,7 @@ draft ──(提案+delta 有效)──▶ specified ──(设计/任务计划�
 
 - **无网络/无遥测/无自动升级**；安装后运行时零第三方依赖。
 - **路径与 ID 校验**：change id/capability/gate id 采用白名单式正则；`..`、路径分隔符、绝对路径被拒；归档/规范路径由经校验的 ID 构造。
-- **任意命令执行面**：`gates.json.command` 是受信任仓库代码，`prove`/`archive` 显式运行它（类似 `make test`）；`shell=True` 是跨平台兼容选择，但意味着不接受不可信仓库的 gates。JSON 只读，命令不会被远端自动触发；CI 中运行同样需要信任该仓库。超时终止进程树是尽力而为的本地保护，不是沙箱；输出尾部可能含敏感文本，报告/证据按仓库敏感数据保护。
+- **任意命令执行面**：`gates.json.command` 是受信任仓库代码，`prove`/`archive` 显式运行它（类似 `make test`）；`shell=True` 是跨平台兼容选择，但意味着不接受不可信仓库的 gates。JSON 只读，命令不会被远端自动触发；CI 中运行同样需要信任该仓库。超时终止进程树（Windows Job Object / POSIX 进程组）是尽力而为的本地保护，不是沙箱；输出首/尾可能含敏感文本，报告/证据按仓库敏感数据保护。
 - **单写锁、归档全局锁与原子写/回滚**：`prove`/`review`/`task`/`rebase`/`retrack`/`archive` 用 `.spechelix/locks/<change>.lock`（`O_EXCL`）串行化同一变更；`archive` 另取工作区级 `.spechelix/locks/archive.lock`，对跨变更同能力合并串行化，并用同一规范快照 + 写前 CAS 防止外部改动被覆盖。锁是本地、人工清理陈旧锁的协作机制，不防跨主机/恶意抢锁。常规 JSON/Markdown 写入使用同目录临时文件 + `fsync` + `os.replace`；归档在受控异常下按原始字节回滚（见 4.5）。仍无 WAL/断电恢复日志，进程在归档两次替换间被强杀可能需要 Git/人工恢复。
 - **本地证据不是抗恶意公证**：证据/评审/归档清单是本仓库 JSON/XML + 哈希；`check` 重解析当前报告并与 evidence 计数/哈希比对，`doctor` 校验归档字段一致性与时间/证据绑定、旧 v0.1/v0.2 兼容、能力链与漂移；但拥有完整写权限者可以一致地重写全部。强身份与抗篡改信任锚必须来自受保护分支、CI 重跑与外部签名——不在 v0.4 内。Review findings 只是归因与流程约束，不认证身份。
 - **测试有效性仍不能自动证明**：`prove` 证明命令在当前输入上退出 0 且严格结构化报告 green（JUnit 根/容器（properties 只含 property、system-out/err 与 testcase 内容只含文本）/汇总含 testsuites 根汇总一致，或严格 JSON；至少执行一个 check、skip/failed/errors=0、报告未被改动且与 evidence 重解析一致）；它不能证明断言足够强、oracle 正确或验收被完整捕获。独立/对抗评审与 findings 闭环是补偿；RED/GREEN 同 oracle、撤实现反证、变异探针仍在路线图中。

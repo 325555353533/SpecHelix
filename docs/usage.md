@@ -116,6 +116,10 @@ The system MUST reject session tokens after their expiry time.
 
 `prove` 运行前会删除旧报告；运行后若报告缺失、XML 结构/汇总不一致、JSON 无效、计数不一致、run=0、skip/failed/errors 非零，即使命令 exit 0 且工作区指纹未变，该门也失败并写失败证据。报告哈希写入证据；`check` 会核对报告哈希、**重新解析报告**并与证据中记录的计数比对（只改 evidence 的 `passed`/`result` 会被判 `invalid-evidence`）。
 
+**门禁输出有界捕获**：`prove`/`archive` 以两条读取线程并发处理 stdout/stderr，按 64 KiB 上限增量读取并计算 SHA-256、字节数、行数；只保留前/后各 4000 个解码字符（UTF-8 `errors="replace"`）。旧字段 `stdout_sha256/stderr_sha256`、`stdout_bytes/stderr_bytes`、`stdout_lines/stderr_lines`、`stdout_tail/stderr_tail`、`stdout_tail_truncated/stderr_tail_truncated` 保持名称和语义；新增 `stdout_head/stderr_head`、对应截断标记、`capture_complete`、`capture_version`（当前为 `1`）与失败时的 `capture_error`。`launch_error` 单独写在证据顶层；超时由 `timed_out` 与 `detail` 表示，二者都不再拼进原始字节摘要。
+
+**捕获失败关闭**：读取线程异常、清理期限到期、进程树/Job Object 清理失败或捕获不完整时，`capture_complete=false`，即使命令退出 0 且结构化报告 green，该门也失败。`check` 会把“声称通过但捕获不完整、带 `capture_error` 或 `launch_error`”的证据判为 `invalid-evidence`。缺少这些新字段的旧证据仍按旧版完整证据兼容读取；旧证据与旧归档不需要迁移。
+
 **从 v0.1 升级**：旧 `gates.json`（schema 1，无 `report`）会被 `check`/`prove` 拒绝；为每个门添加 `report`（推荐 pytest JUnit XML；其他脚本写 `spechelix-json`）并把 `schema_version` 改为 2。旧归档仍可读；活跃变更需改 gates 后重新 `prove` 与评审（指纹会变化）。当前版本（v0.4）没有自动迁移器；`doctor --json` 的只读 `compatibility` 段会列出活跃 gates schema 与手工升级提示，不会写文件。
 
 ## 4. 三条轨道怎么选
@@ -227,6 +231,7 @@ spechelix check bench-change --fingerprint-mode fast --json
 - **结构化 findings（v0.3）**：评审人用 `--finding F1:blocker:summary` 提出问题，严重度为 `blocker|major|minor`。`pass` 记录不得新提 blocker/major；`changes-requested` 可提任意。未关闭的 blocker/major 跨指纹保留并阻断归档；任何其他评审人的 fresh pass 都不能清除。只有**原评审人**（trim+casefold）可以在**后续记录**中用 `--resolve F1` 关闭，且该记录必须位于与原提出不同的指纹（在改动并重新证明之后）。同一指纹关闭会报错；未知/重复/非原评审人 resolve 也会报错。open minor 只形成 warning（`--strict` 下失败），不阻断归档。finding ID 在变更内唯一（`F1`…），旧记录没有 findings 字段视为空。
 - **Deep 双评审人**：deep 两种模式的有效 fresh pass 必须来自不同归一化 reviewer 名；同一人（含大小写/空白变体）两条 pass 仍报 `dual-mode-reviewer-separation`。这只是归因约束，不认证身份；单评审人团队无法完成 deep。
 - `prove` 运行期间源码/工件被修改（哈希变化）则该门直接失败，即使退出码为 0。PR-03 起每个门禁开始前与报告校验后都独立重读 manifest/gates 并重算指纹；门禁中改 track、baseline、规格或 gates 也会失败；门禁间指纹漂移则不启动下一门禁。
+- **有界输出与超时（PR-06）**：每条流增量计算 SHA-256/字节/行数并保留首尾各 4000 个解码字符；stdout/stderr 各有读取线程。超时后仍并发排空已产生的输出，Windows 用 Job Object 清理整个后代树，POSIX 用独立进程组；触发清理后的总预算为 10 秒。读线程异常/取消、清理失败或超出预算会写 `capture_complete=false` 并使门禁失败。新的原始字节摘要只包含程序实际输出，不再包含超时或启动说明；这使新旧证据在该失败场景的摘要口径不同，但旧证据仍可读取。
 - 本地证据文件是普通 JSON + 哈希，可以手工改；**这不是抗恶意公证**。请用分支保护与 CI 中重新运行 `spechelix check`/`prove` 建立组织信任锚。
 
 ## 7. 并发、rebase 与失败恢复
@@ -271,7 +276,7 @@ CI 不应只跑 `check` 就声明测试通过——`check` 读取已有证据；
 | `review-required` | 需要非作者在当前输入上记录评审；确认 `--mode` 与轨道匹配 |
 | `open-tasks` | 完成切片并用 `spechelix task` 勾选 |
 | `invalid-gates` / `unmapped-gate` | 按错误消息修 `gates.json`（当前版本 v0.4 需要 schema 2 + 严格 report）的字段/AC ID，再 `prove` |
-| `gate-failed` 但 exit_code=0 | 查看证据里的 `result`/`result_error`：skipped、零用例、failed/errors 或报告无效；修测试/报告，不要改 evidence 文件 |
+| `gate-failed` 但 exit_code=0 | 查看证据里的 `result`/`result_error`：skipped、零用例、failed/errors 或报告无效；若 `output.capture_complete=false`，看 `output.capture_error`（读线程/清理/10 秒期限），修门禁或运行环境后重跑；不要改 evidence 文件 |
 | `locked` | 同一变更有其他操作正在运行；等待后重试。崩溃后才由人确认并移除 `.spechelix/locks/<change>.lock` |
 | `baseline-snapshot-invalid` | 基线快照缺失/被改；从版本控制恢复，或显式 `rebase --reason "refresh baseline snapshot"`（随后重新举证） |
 | `doctor` 报 canonical drift / no archive provenance | 规范只能由 `archive` 修改；不要手改，恢复版本控制中的规范或走正常变更流程 |

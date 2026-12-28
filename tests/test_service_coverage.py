@@ -11,7 +11,9 @@ import pytest
 from conftest import cdir, populate_single, set_tasks
 
 from spechelix import service as service_module
+from spechelix.capture import StreamCaptureResult
 from spechelix.errors import HelixError
+from spechelix.runner import CommandOutcome
 from spechelix.service import SpecHelix, _dir_hashes
 
 
@@ -465,7 +467,8 @@ def test_prove_launch_error_and_unexpected_gate_exception(
 ) -> None:
     _prove_ready(svc, "prove-launch")
     def launch_error(command: str, cwd: Path, timeout: int):
-        return service_module._CommandOutcome(127, b"", b"", False, "launch failed")
+        empty = StreamCaptureResult.empty()
+        return CommandOutcome(127, empty, empty, False, "launch failed")
 
     with monkeypatch.context() as m:
         m.setattr(service_module, "_run_gate_command", launch_error)
