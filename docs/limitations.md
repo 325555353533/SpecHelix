@@ -38,6 +38,7 @@ SpecHelix v0.4 能证明的是：**在它计算出的当前输入指纹上，配
 - 跨平台：Windows 3.12 实测；Linux/macOS 与 Python 3.11/3.13 的 CI 配置存在，但本机未执行——首次远端 CI 运行前不得宣称跨平台全绿。Python 3.11 上 `tomllib` 等未使用；代码避免 3.12 专有特性，但仍待 CI 证明。
 - 门禁通过 `shell=True` 执行：依赖项目可用的 shell 与 PATH；带空格路径需正确引用。超时在 Windows 用 Job Object（挂起启动→加入 `KILL_ON_JOB_CLOSE`→恢复线程）；`taskkill /F /T` 仅作启动/containment 或 Job 清理 API（terminate/close）失败后的兜底，清理失败会记 `cleanup_error` 并失败关闭。POSIX 用独立进程组 SIGKILL；已用父进程早退、后代持管道与后台驻留子进程真实测试。读取线程异常/清理到期/捕获不完整会使门禁失败（`capture_complete=false`）；清理预算也约束最终进程句柄回收。这不是沙箱，恶意命令仍可能突破进程树边界或加密/篡改工作区（篡改会被指纹变为失败）。
 - 并发测试覆盖 40 线程同变更 task、不同变更并发 archive（互斥失败/重试路径）、CAS 注入、归档写失败回滚；没有真实断电、NFS 或多主机压力测试。本地锁不是分布式租约；崩溃遗留锁需人工处理。
+- `doctor` 要求归档版本号和重验退出码使用整数，门禁名和能力名使用有效字符串。修复错误前请先核对原始归档，诊断命令只读。
 - `doctor` 校验归档字段集/artifact/evidence_digest/acceptance_covered/archive_reverification/时间与证据绑定/能力链/规范漂移；但相同全权重写者可一致地重算整个伪造历史，不是外部审计证明。旧 v0.1 归档仅做向后兼容的字段/能力链校验（无 `archive_reverification`）；旧 v0.2 归档仅在 `generator_version` 为 `0.2.<digits>` 且全部重验路径为根相对时进入 legacy 布局：容忍该信息字段（warning，不独立验证）并归一化根相对 evidence 路径。**残余边界**：manifest 无签名，全权重写者若同时把当前归档的 generator 伪造成 `0.2.x` 并把全部重验路径改为根相对（完整旧版形状），本地无法与真实 v0.2 归档区分；只加字段、只改路径或伪造非 0.2.x generator 会被拒，但“任何全权改写下必定拒绝”不成立。
 - **findings/评审人仍是本地归因字符串**：原评审人规则、deep 双评审人分离、自审 trim/casefold 只防误用与流程偷懒，不认证身份；同一人换名仍可绕过，强身份依赖组织权限/CI/外部签名。同一人换名绕过 deep 双评审仍是已披露边界。
 - 本仓库是本地开发交付，未创建远端、未发布 PyPI/npm、未运行 GitHub Actions、未提交上游仓库；安装轮子与本地 CI 验证结果见最终实测记录。

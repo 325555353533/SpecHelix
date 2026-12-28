@@ -1859,7 +1859,11 @@ class SpecHelix:
                 except (OSError, json.JSONDecodeError) as exc:
                     errors.append(f"Archive '{folder.name}' manifest.json is invalid JSON: {exc}")
                     continue
-                if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
+                if (
+                    not isinstance(raw, dict)
+                    or type(raw.get("schema_version")) is not int
+                    or raw["schema_version"] != SCHEMA_VERSION
+                ):
                     errors.append(f"Archive '{folder.name}' has an unsupported manifest schema.")
                     continue
                 declared_policy = raw.get("policy_version")
@@ -2152,7 +2156,7 @@ class SpecHelix:
                                         reverify_ok = False
                                         continue
                                     gate_id = item.get("gate")
-                                    if gate_id not in gate_by_id:
+                                    if not isinstance(gate_id, str) or gate_id not in gate_by_id:
                                         errors.append(f"{label} references unknown gate {gate_id!r}.")
                                         reverify_ok = False
                                         continue
@@ -2161,7 +2165,11 @@ class SpecHelix:
                                         reverify_ok = False
                                         continue
                                     seen_gate_ids.add(gate_id)
-                                    if item.get("passed") is not True or item.get("exit_code") != 0:
+                                    if (
+                                        item.get("passed") is not True
+                                        or type(item.get("exit_code")) is not int
+                                        or item["exit_code"] != 0
+                                    ):
                                         errors.append(f"{label} is not a passing re-verification result.")
                                         reverify_ok = False
                                     raw_rel_evidence = item.get("evidence_path")
@@ -2205,7 +2213,8 @@ class SpecHelix:
                                         or evidence_raw.get("gate_id") != gate_id
                                         or evidence_raw.get("purpose") != "archive"
                                         or evidence_raw.get("passed") is not True
-                                        or evidence_raw.get("exit_code") != 0
+                                        or type(evidence_raw.get("exit_code")) is not int
+                                        or evidence_raw["exit_code"] != 0
                                         or evidence_raw.get("fingerprint") != reverify.get("fingerprint")
                                         or evidence_raw.get("recorded_at") != item.get("recorded_at")
                                     ):
@@ -2288,6 +2297,11 @@ class SpecHelix:
                     f"Archive '{name}' specs_after mentions capability not in specs_before: {', '.join(extra_after)}."
                 )
             for cap, before_hash in before.items():
+                try:
+                    validate_capability(cap)
+                except HelixError as exc:
+                    errors.append(f"Archive '{name}' has invalid capability {cap!r}: {exc.message}")
+                    continue
                 if cap not in after:
                     errors.append(f"Archive '{name}' specs_before mentions '{cap}' without specs_after.")
                     continue
