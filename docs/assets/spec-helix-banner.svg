@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title desc">
+  <title id="title">SpecHelix — 让普通人也能写出规范的代码</title>
+  <desc id="desc">SpecHelix 项目横幅：想清楚，管好变更，证明做对。规格驱动开发与证据门禁。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07111f"/>
+      <stop offset="0.55" stop-color="#0b1b2f"/>
+      <stop offset="1" stop-color="#0b2428"/>
+    </linearGradient>
+    <linearGradient id="titleGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f8fafc"/>
+      <stop offset="1" stop-color="#a5f3fc"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#67e8f9"/>
+      <stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#34d399" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#94a3b8" stroke-opacity="0.08" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="360" fill="url(#bg)"/>
+  <rect width="1280" height="360" fill="url(#grid)"/>
+  <circle cx="1080" cy="80" r="320" fill="url(#glowA)"/>
+  <circle cx="1240" cy="310" r="240" fill="url(#glowB)"/>
+
+  <circle cx="1075" cy="180" r="138" fill="none" stroke="#67e8f9" stroke-opacity="0.14" stroke-width="2" stroke-dasharray="3 10"/>
+
+  <g fill="none" stroke="url(#accent)" stroke-linecap="round">
+    <path d="M 900 180 C 950 92 1015 92 1080 180 S 1210 268 1255 180" stroke-width="8"/>
+    <path d="M 900 180 C 950 268 1015 268 1080 180 S 1210 92 1255 180" stroke-width="8" stroke-opacity="0.58"/>
+  </g>
+  <g stroke="#67e8f9" stroke-opacity="0.26" stroke-width="2" stroke-linecap="round">
+    <line x1="940" y1="127" x2="940" y2="233"/>
+    <line x1="986" y1="103" x2="986" y2="257"/>
+    <line x1="1034" y1="111" x2="1034" y2="249"/>
+    <line x1="1118" y1="111" x2="1118" y2="249"/>
+    <line x1="1166" y1="103" x2="1166" y2="257"/>
+    <line x1="1212" y1="127" x2="1212" y2="233"/>
+  </g>
+  <g fill="#a5f3fc">
+    <circle cx="900" cy="180" r="6.5"/>
+    <circle cx="1080" cy="180" r="9" fill="#6ee7b7"/>
+    <circle cx="1255" cy="180" r="6.5"/>
+    <circle cx="993" cy="101" r="3.8" opacity="0.8"/>
+    <circle cx="1160" cy="260" r="3.8" opacity="0.8"/>
+  </g>
+
+  <g font-family="'Segoe UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif">
+    <text x="80" y="100" fill="#67e8f9" font-size="17" font-weight="600" letter-spacing="3.3">SPEC-DRIVEN DEVELOPMENT · EVIDENCE-GATED</text>
+    <text x="77" y="193" fill="url(#titleGrad)" font-size="88" font-weight="700" letter-spacing="-1.8">SpecHelix</text>
+    <text x="80" y="255" fill="#dbeafe" font-size="30" font-weight="500">想清楚  ·  管好变更  ·  证明做对</text>
+    <text x="80" y="303" fill="#94a3b8" font-size="19" font-weight="500" letter-spacing="0.5">CLI + Agent Skill + AGENTS.md  ·  Markdown / JSON  ·  Python 3.11+</text>
+  </g>
+</svg>

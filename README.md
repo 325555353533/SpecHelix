@@ -1,16 +1,39 @@
 # SpecHelix
 
+<p align="center">
+  <img src="docs/assets/spec-helix-banner.svg" alt="SpecHelix — 想清楚，管好变更，证明做对" width="100%">
+</p>
+
+<p align="center">
+  <img alt="Version v0.4.0" src="https://img.shields.io/badge/version-v0.4.0-0f766e?style=for-the-badge">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white">
+  <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-0f766e?style=for-the-badge">
+  <img alt="Offline CLI" src="https://img.shields.io/badge/offline-yes-1d4ed8?style=for-the-badge">
+  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-475569?style=for-the-badge">
+</p>
+
 > **让普通人也能写出规范的代码。**
 
 SpecHelix 是一套面向 AI 时代的**规格驱动开发（SDD）框架**：把“想清楚 — 管好变更 — 证明做对”变成普通人也能照着走的流程。它不依赖某个模型或 IDE，不靠 Agent 自评；用仓库原生的 Markdown/JSON 工件和确定性的命令行内核，让代码、文档与验证证据保持一致。
 
-**当前版本：v0.4.0** · Python ≥ 3.11 · 运行时零第三方依赖 · 离线可用 · 无遥测
+> [!IMPORTANT]
+> **当前版本：v0.4.0** · Python ≥ 3.11 · 运行时零第三方依赖 · 离线可用 · 无遥测
+>
+> **当前阶段：研发阶段** —— 还不是成熟稳定的生产产品。v0.4.0 是已通过本机独立复验的工程基线；v0.5.0 正在研发，PR-07～PR-14 与 v0.6/v0.7 尚未完成，当前适合愿意使用 CLI/Agent 的开发者提前试用。
+>
+> **开发进度：v0.5.0 进行中**（PR-01～PR-04 已完成并通过本机独立复验；PR-05 正确性收口已完成并通过独立复核，G2 性能目标未达标；PR-06 有界捕获已完成实现与本地验证，1GB 单流/双流慢测通过；PR-07～PR-14 待实施）。**v0.5.0 尚未发布。**
+>
+> **许可：自本版本起采用 [SpecHelix No-Claude Non-Commercial License 1.0](LICENSE)：仅允许非商业使用，禁止 Anthropic / Claude 使用（见 [No Claude 声明](NO-CLAUDE.md)）。截至 commit 206deb8（2026-12-27）的历史副本仍为 [MIT License](LICENSE-MIT)。**
 
-**当前阶段：研发阶段** —— 还不是成熟稳定的生产产品。v0.4.0 是已通过本机独立复验的工程基线；v0.5.0 正在研发，PR-07～PR-14 与 v0.6/v0.7 尚未完成，当前适合愿意使用 CLI/Agent 的开发者提前试用。
+<a id="contents"></a>
 
-**开发进度：v0.5.0 进行中**（PR-01～PR-04 已完成并通过本机独立复验；PR-05 正确性收口已完成并通过独立复核，G2 性能目标未达标；PR-06 有界捕获已完成实现与本地验证，1GB 单流/双流慢测通过；PR-07～PR-14 待实施）。**v0.5.0 尚未发布。**
+## 目录
 
-**许可：自本版本起采用 [SpecHelix No-Claude Non-Commercial License 1.0](LICENSE)：仅允许非商业使用，禁止 Anthropic / Claude 使用（见 [No Claude 声明](NO-CLAUDE.md)）。截至 commit 206deb8（2026-12-27）的历史副本仍为 [MIT License](LICENSE-MIT)。**
+- **了解项目**：[我们的目标](#goal) · [为什么是 SpecHelix](#why) · [核心能力](#capabilities) · [一条可审计的交付链](#flow)
+- **上手与进度**：[快速开始](#quickstart) · [最新开发进度](#progress) · [阶段目标与方向规划](#roadmap) · [命令速查](#commands) · [三轨政策](#tracks)
+- **工程质量**：[工程与质量](#quality) · [仓库结构](#layout) · [已知边界](#limits) · [历史与证据](#history) · [一起开发](#contribute) · [License](#license)
+
+<a id="goal"></a>
 
 ## 我们的目标
 
@@ -22,6 +45,8 @@ SpecHelix 是一套面向 AI 时代的**规格驱动开发（SDD）框架**：�
 
 当前仍是**面向愿意使用 CLI/Agent 的开发者的工程阶段**，离“零门槛的普通人产品”还有距离。按后续路线，v0.6 将验证测试是否真正覆盖需求，v0.7 将补齐新用户引导、上游导入、可视追溯和真实外部试用。
 
+<a id="why"></a>
+
 ## 为什么是 SpecHelix
 
 SpecHelix 把三股力量拧成一条可审计的交付链：
@@ -31,6 +56,8 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 - **Proof（证明做对）**：无 LLM 的确定性内核校验追溯、真实运行验证门，并把证据绑定到当前输入指纹，阻断自评与过期证据。
 
 上游项目只作为机制与公开格式的研究对象；本仓库不打包、不复制其代码，也不冒充官方插件。详见 [研究综合](research/SYNTHESIS.md)、[兼容与归属](docs/compatibility.md) 与 [第三方声明](THIRD_PARTY_NOTICES.md)。
+
+<a id="capabilities"></a>
 
 ## 核心能力
 
@@ -44,6 +71,24 @@ SpecHelix 把三股力量拧成一条可审计的交付链：
 - **非作者评审与 findings 闭环**：`standard` 需要独立评审，`deep` 另需对抗评审且来自不同评审人；finding 只有原评审人能在改动后的新指纹上关闭。
 - **风险自适应三轨**：`light` / `standard` / `deep` 共享同一状态机与证据语义，按风险缩放文档与评审强度；`light` 只能新增需求，已有需求的修改必须升档。
 - **工具中立、低负担**：一条 CLI + 一份 Agent 技能 + `AGENTS.md` 托管块，CLI 支持 `--json` 与 0/1/2 退出码；不锁定模型或 IDE。
+
+<a id="flow"></a>
+
+## 一条可审计的交付链
+
+```mermaid
+flowchart LR
+    P["想清楚<br/>提案 · 备选 · 设计"] --> S["写成规格<br/>需求 · 验收标准"]
+    S --> T["拆成任务<br/>切片 · 门禁"]
+    T --> V["真实运行<br/>prove · 结构化报告"]
+    V --> R["非作者评审<br/>review · findings"]
+    R --> A["归档并追溯<br/>archive · trace"]
+    A -. 输入变化后重新证明 .-> P
+```
+
+每个环节都落成可读、可 diff 的 Markdown/JSON 工件；证据只在当前输入指纹上有效，门禁失败、报告缺失或输入发生变化都会阻断归档。
+
+<a id="quickstart"></a>
 
 ## 快速开始
 
@@ -97,6 +142,8 @@ spechelix doctor
 
 仓库带有一个**用 SpecHelix 自己开发并归档**的完整示例：[`examples/`](examples/)。在示例目录执行 `spechelix status`、`spechelix trace ...` 或 `spechelix doctor` 可以直接检查。
 
+<a id="progress"></a>
+
 ## 最新开发进度（v0.5.0，开发中）
 
 | 工作项 | 内容 | 状态 |
@@ -110,6 +157,8 @@ spechelix doctor
 | PR-07～PR-14 | argv 门禁、schema 3 迁移、归档恢复、模块拆分、维护路径、发布真实性与九环境 CI | 待实施 |
 
 > v0.5.0 的 fast 路径没有达到 100 倍性能目标：Windows NTFS USN 日志无法观测未刷盘的内存映射写入，正式路径已全部回退为严格完整读取，并在返回前再次核对内容、文件集合与绑定输入。旧性能数据已作废，G2 如实记录为未达标。
+
+<a id="roadmap"></a>
 
 ## 阶段目标与方向规划
 
@@ -135,6 +184,8 @@ G1 指纹契约一致；G2 可信 fast 热路径（当前未达标）；G3 1% �
 - **v0.6：验证测试是否真正覆盖需求** —— 把 AC → 测试 → 运行 → 证据 → 评审串联起来，区分执行、通过、已评审、有效性已验证、过期、不稳定与未验证；用 RED→GREEN、反例验证和重复性检查补强“测试绿不等于需求被覆盖”的缺口。
 - **v0.7：让新用户能独立完成真实工作** —— 只读项目识别与引导、Spec Kit / OpenSpec 只读导入、可视追溯、匿名真实外部试用与一周对照；工作簿中的 M01–M10 是试用任务，不以开发者或 AI 演练替代真人。
 
+<a id="commands"></a>
+
 ## 命令速查
 
 | 命令 | 作用 |
@@ -152,6 +203,8 @@ G1 指纹契约一致；G2 可信 fast 热路径（当前未达标）；G3 1% �
 | `spechelix retrack <id> --track standard\|deep --reason "…"` | 只升不降地提高轨道；升档改变指纹，须重新证明与评审 |
 | `spechelix doctor` | 规范/归档 artifact 完整性/适配器/活跃提示诊断 |
 
+<a id="tracks"></a>
+
 ## 三轨政策
 
 | 轨道 | 适用 | 必需工件（除通用外） | 必需评审 |
@@ -162,6 +215,8 @@ G1 指纹契约一致；G2 可信 fast 热路径（当前未达标）；G3 1% �
 
 所有轨道都必须有真实 delta、AC、任务映射与至少一个带绿色结构化报告的当前门禁；轻量不等于免测试。详见 [docs/architecture.md](docs/architecture.md) 与 [docs/usage.md](docs/usage.md)。
 
+<a id="quality"></a>
+
 ## 工程与质量
 
 - **运行时**：Python ≥ 3.11，零第三方依赖；无网络、无遥测、无自动升级。
@@ -169,6 +224,8 @@ G1 指纹契约一致；G2 可信 fast 热路径（当前未达标）；G3 1% �
 - **v0.4.0 发布基线**：141 项 pytest 通过、覆盖率 **86.64%**；原始日志与证据见 [release-evidence](docs/release-evidence.md) 和 [`research/evaluation/logs/`](research/evaluation/logs/)。
 - **开发工具**（仅 dev extra）：pytest、pytest-cov、ruff、build。
 - **CI**：GitHub Actions 配置覆盖 Linux/Windows × Python 3.11/3.12/3.13、lint、覆盖率、构建与轮子安装 smoke；远端九环境完整记录由 PR-13 补齐。
+
+<a id="layout"></a>
 
 ## 仓库结构
 
@@ -178,12 +235,15 @@ spechelix/
     assets/              # 宪章、技能与模板
   tests/                 # 单元、服务、归档/回滚、CLI、指纹与回归测试
   docs/                  # 架构、使用、兼容、边界、实施规划、ADR、发布与迭代记录
+    assets/              # README 横幅等展示资源
   research/              # 上游报告、五案原文、红队评分与实测证据
   team/                  # 团队简报、红队章程与结论
   examples/              # 用 SpecHelix 自己开发并归档的样例
   .github/workflows/     # CI 配置
   pyproject.toml, LICENSE, LICENSE-MIT, NO-CLAUDE.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, GLOSSARY.md
 ```
+
+<a id="limits"></a>
 
 ## 已知边界
 
@@ -194,11 +254,15 @@ spechelix/
 - 仅 Windows 11 本地实测；Linux/macOS、网络盘、非 NTFS、真实掉电/跨卷恢复尚未验证。跨平台 CI 待 PR-13 补齐。
 - 旧 gates schema 1 不再被接受；v0.1/v0.2 历史归档仍可由 `doctor` 校验。未实现项与进入条件见 [docs/roadmap.md](docs/roadmap.md)。
 
+<a id="history"></a>
+
 ## 历史与证据
 
 - v0.1 首版、v0.2 迭代一、v0.3 迭代二、v0.4 迭代三的完整过程、未通过记录与修复证据都保留在 [`docs/iterations/`](docs/iterations/) 与 [`research/evaluation/`](research/evaluation/)；最终 v0.4.0 重评通过，详见 [最终重评](research/evaluation/final-red-team-rereview.md) 与 [最终报告](docs/final-report.md)。
 - 完整风险边界与限制：[docs/limitations.md](docs/limitations.md)、[SECURITY.md](SECURITY.md)。
 - 贡献方式：[CONTRIBUTING.md](CONTRIBUTING.md)。
+
+<a id="contribute"></a>
 
 ## 一起开发
 
@@ -208,6 +272,8 @@ spechelix/
 - GitHub Issues：https://github.com/325555353533/SpecHelix/issues
 
 建议在邮件中说明你的使用场景、希望参与的方向（例如 PR-06 有界输出、PR-10 模块拆分、v0.7 引导与真实试用）以及可投入的时间。参与前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [LICENSE](LICENSE)。
+
+<a id="license"></a>
 
 ## License
 
