@@ -42,6 +42,7 @@ from .workspace_identity import (
     INDEX_DATABASE_VERSION,
     INDEX_DIRNAME,
     WorkspaceIdentity,
+    _has_absolute_roots,
     _is_junction,
     _is_windows_namespaced,
     _is_within,
@@ -726,6 +727,8 @@ def _validated_database_path(identity: WorkspaceIdentity, path: Path) -> Path:
         identity.git_root is not None and _is_windows_namespaced(identity.git_root)
     ):
         raise IndexUnavailable("unsafe-index-path", "workspace uses a Windows namespace path")
+    if not _has_absolute_roots(identity):
+        raise IndexUnavailable("unsafe-index-path", "workspace identity roots must be absolute")
     if identity.git_probe_uncertain:
         raise IndexUnavailable("unsafe-index-path", "Git worktree boundary is uncertain")
     if _is_windows_namespaced(path):

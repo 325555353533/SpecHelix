@@ -42,6 +42,13 @@ def _is_windows_namespaced(path: Path | str) -> bool:
     return os.name == "nt" and (text.startswith("\\\\?\\") or text.startswith("\\\\.\\"))
 
 
+def _has_absolute_roots(identity: WorkspaceIdentity) -> bool:
+    # A stored identity must keep the same meaning if the caller changes cwd.
+    return Path(identity.canonical_root).is_absolute() and (
+        identity.git_root is None or Path(identity.git_root).is_absolute()
+    )
+
+
 _GIT_DISCOVERY_ENV = (
     "GIT_DIR",
     "GIT_WORK_TREE",
@@ -278,7 +285,7 @@ def index_database_path(
         return None
     if identity.git_root is not None and _is_windows_namespaced(identity.git_root):
         return None
-    if identity.git_probe_uncertain:
+    if not _has_absolute_roots(identity) or identity.git_probe_uncertain:
         return None
     base = safe_cache_dir(root, cache_dir=cache_dir)
     if base is None:
